@@ -203,6 +203,18 @@ abstract class AppLocalizations {
   /// **'Couldn’t process this note'**
   String get statusFailed;
 
+  /// No description provided for @workNotes.
+  ///
+  /// In en, this message translates to:
+  /// **'Working on your notes'**
+  String get workNotes;
+
+  /// No description provided for @workDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading a model'**
+  String get workDownload;
+
   /// No description provided for @retranscribeAr.
   ///
   /// In en, this message translates to:

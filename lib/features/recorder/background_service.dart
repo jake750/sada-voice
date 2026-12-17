@@ -17,6 +17,11 @@ Future<void> askNotificationsOnce(SharedPreferences prefs) async {
   }
 }
 
+/// Which job the one foreground service is running for.
+enum _ServiceMode { recording, work }
+
+_ServiceMode? _mode;
+
 /// Android foreground service that keeps the microphone alive while the app
 /// is in the background (Android 14+ requires type "microphone").
 ///
@@ -46,7 +51,12 @@ abstract final class RecordingService {
   }
 
   static Future<void> start({required String title, required String text, required String pauseLabel, required String stopLabel}) async {
-    if (await FlutterForegroundTask.isRunningService) return;
+    if (await FlutterForegroundTask.isRunningService) {
+      if (_mode == _ServiceMode.recording) return;
+      // The work service has the wrong type for the mic: swap it.
+      await FlutterForegroundTask.stopService();
+    }
+    _mode = _ServiceMode.recording;
     await FlutterForegroundTask.startService(
       serviceId: 4711,
       serviceTypes: [ForegroundServiceTypes.microphone],
@@ -63,7 +73,45 @@ abstract final class RecordingService {
   static Future<void> update({required String title, required String text, required List<NotificationButton> buttons}) =>
       FlutterForegroundTask.updateService(notificationTitle: title, notificationText: text, notificationButtons: buttons);
 
-  static Future<void> stop() => FlutterForegroundTask.stopService();
+  static Future<void> stop() async {
+    _mode = null;
+    await FlutterForegroundTask.stopService();
+  }
+}
+
+/// The same service while notes are processed or a model downloads, so
+/// Android doesn't kill the app halfway when the user switches away (the
+/// work would only resume at the next launch). It holds a wake lock too.
+abstract final class WorkService {
+  static Future<void> set({required bool on, required String title, required String text}) async {
+    if (_mode == _ServiceMode.recording) return;
+    final running = await FlutterForegroundTask.isRunningService;
+    if (!on) {
+      if (running && _mode == _ServiceMode.work) await FlutterForegroundTask.stopService();
+      if (_mode == _ServiceMode.work) _mode = null;
+      return;
+    }
+    if (running && _mode == _ServiceMode.work) {
+      await FlutterForegroundTask.updateService(notificationTitle: title, notificationText: text);
+      return;
+    }
+    if (running) return;
+    _mode = _ServiceMode.work;
+    try {
+      await FlutterForegroundTask.startService(
+        serviceId: 4712,
+        serviceTypes: [ForegroundServiceTypes.dataSync],
+        notificationTitle: title,
+        notificationText: text,
+        callback: startRecordingTaskHandler,
+      );
+    } catch (_) {
+      // Android refuses to start one from the background (for example when
+      // Done was tapped in the notification). The work goes on regardless;
+      // if Android stops the app, it resumes at the next launch.
+      _mode = null;
+    }
+  }
 }
 
 @pragma('vm:entry-point')

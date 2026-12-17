@@ -70,6 +70,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statusFailed => 'Couldn’t process this note';
 
   @override
+  String get workNotes => 'Working on your notes';
+
+  @override
+  String get workDownload => 'Downloading a model';
+
+  @override
   String get retranscribeAr => 'Transcribe again in Arabic';
 
   @override

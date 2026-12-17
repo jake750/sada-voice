@@ -20,6 +20,8 @@
   "statusIndexing": "Indexing for search",
   "statusNeedsModel": "Needs the speech model",
   "statusFailed": "Couldn’t process this note",
+  "workNotes": "Working on your notes",
+  "workDownload": "Downloading a model",
   "retranscribeAr": "Transcribe again in Arabic",
   "retranscribeEn": "Transcribe again in English",
   "errSpace": "Not enough free storage for this model",

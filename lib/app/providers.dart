@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -15,7 +16,11 @@ import '../features/ai/speech_to_text.dart';
 import '../features/models/model_catalog.dart';
 import '../features/models/model_manager.dart';
 import '../features/models/model_store.dart';
+import '../features/pipeline/pipeline.dart';
+import '../features/recorder/background_service.dart';
+import '../features/recorder/recorder_controller.dart';
 import '../features/settings/settings_controller.dart';
+import '../l10n/gen/app_localizations.dart';
 
 // Overridden in main() once storage is open.
 final prefsProvider = Provider<SharedPreferences>((ref) => throw UnimplementedError());
@@ -133,3 +138,16 @@ class NoteById extends Notifier<Note?> {
 }
 
 final noteProvider = NotifierProvider.autoDispose.family<NoteById, Note?, String>(NoteById.new);
+
+/// Runs the foreground service while notes are processed or models
+/// download (the recorder runs its own). Kept alive by the app widget.
+final backgroundWorkProvider = Provider<void>((ref) {
+  if (!Platform.isAndroid) return;
+  final recording = ref.watch(recorderProvider.select((s) => s.phase != RecPhase.idle && s.phase != RecPhase.denied));
+  final processing = ref.watch(pipelineProvider.select((s) => s.currentId != null || s.queued.isNotEmpty));
+  final downloading = ref.watch(modelManagerProvider.select((m) => m.values.any((s) => s.active)));
+  if (recording) return;
+  final code = ref.watch(settingsProvider.select((s) => s.localeCode)) ?? PlatformDispatcher.instance.locale.languageCode;
+  final l = lookupAppLocalizations(Locale(AppLocalizations.supportedLocales.any((x) => x.languageCode == code) ? code : 'en'));
+  unawaited(WorkService.set(on: processing || downloading, title: l.appName, text: processing ? l.workNotes : l.workDownload));
+});

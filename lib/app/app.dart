@@ -90,6 +90,7 @@ class _SadaAppState extends ConsumerState<SadaApp> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(settingsProvider);
+    ref.listen(backgroundWorkProvider, (_, _) {});
     final app = MaterialApp(
       navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
