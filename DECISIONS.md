@@ -51,3 +51,17 @@ Every call made while building Sada autonomously, with the reason. Newest at the
 
 ## Design
 See `docs/DESIGN.md` for the research, direction and tokens.
+
+## App icon
+An ember record dot, its first echo as a full ring, and a second echo that leaves through a gap at the top right
+(صدى = echo). Paper rings on warm ink, so it reads in both launcher themes; the monochrome layer gives Android 13+
+themed icons. Below 24 px only the dot and the inner ring survive, which is still the mark. Sources in `assets/brand/`.
+
+## Release and signing
+Push to `main`, no PRs. `npm run release` bumps `pubspec.yaml` and the About row; `.github/workflows/release.yml`
+sees an untagged version, builds a release APK (universal + arm64-only) signed from repository secrets and publishes
+`vX.Y.Z`. `check.yml` runs analyze + tests on every push. The release keystore lives outside the repo
+(`~/.android/sada-release.keystore`, path and passwords in the git-ignored `android/key.properties`);
+`scripts/setup-signing.ps1` uploads it to GitHub secrets and is run by the owner, never by an agent.
+Without `key.properties` a release build falls back to the debug key so `flutter run --release` still works.
+ABI filters keep arm64-v8a and x86_64 only: llama.cpp ships no 32-bit builds, and x86_64 keeps emulators working.
