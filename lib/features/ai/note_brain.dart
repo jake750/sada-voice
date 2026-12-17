@@ -53,6 +53,13 @@ class HeuristicBrain implements NoteBrain {
     caseSensitive: false,
   );
 
+  // Whisper rarely punctuates Arabic. Long unpunctuated runs are cut before
+  // a phrase that usually opens a new thought, so tasks come out one by one.
+  static final _softBreak = RegExp(
+    r"\s+(?=(?:(?:و|ف)?(?:يجب|لازم|لازمني|خاصني|خصني|ينبغي|لا تنس|ما تنساش|ماتنساش|متنساش|اتفقنا|ثم|بعدين)|(?:and |so |then )?(?:i need to|we need to|i have to|don't forget|remember to|we agreed)))",
+    caseSensitive: false,
+  );
+
   static final _dueCues = RegExp(
     r'\b(today|tonight|tomorrow|this week|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|by \w+)\b'
     r'|(اليوم|الليلة|غدوة|غدا|بكرة|بكره|الأسبوع الجاي|الاسبوع القادم|السمانة الجاية|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|السبت|الأحد|الاحد)',
@@ -73,7 +80,10 @@ class HeuristicBrain implements NoteBrain {
     if (text.isEmpty) {
       return const BrainOutput(title: '', summary: '', tasks: [], tags: [], engine: 'heuristic');
     }
-    final sentences = text.split(_sentenceSplit).map((s) => s.trim()).where((s) => s.length > 2).toList();
+    final sentences = [
+      for (final s in text.split(_sentenceSplit))
+        ...(s.split(RegExp(r'\s+')).length > 18 ? s.split(_softBreak) : [s]),
+    ].map((s) => s.trim()).where((s) => s.length > 2).toList();
     final freq = <String, int>{};
     for (final w in _words(text)) {
       freq[w] = (freq[w] ?? 0) + 1;

@@ -29,7 +29,12 @@ class ChecksumMismatch implements Exception {
 /// A `<file>.sha256` sidecar records a verified hash so we never re-hash a
 /// 1 GB file on every launch.
 class ModelStore {
-  ModelStore(this.dir, {Dio? dio}) : _dio = dio ?? Dio(BaseOptions(followRedirects: true, maxRedirects: 8));
+  ModelStore(this.dir, {Dio? dio, this.stallTimeout = const Duration(seconds: 30)})
+      : _dio = dio ?? Dio(BaseOptions(followRedirects: true, maxRedirects: 8, connectTimeout: const Duration(seconds: 20)));
+
+  /// A connection that sends nothing for this long is dropped, so a silent
+  /// network can't freeze a download; the caller resumes from the `.part`.
+  final Duration stallTimeout;
 
   final Directory dir;
   final Dio _dio;
@@ -132,7 +137,7 @@ class ModelStore {
     var got = have;
     onBytes(got);
     try {
-      await for (final chunk in res.data!.stream) {
+      await for (final chunk in res.data!.stream.timeout(stallTimeout)) {
         sink.add(chunk);
         got += chunk.length;
         onBytes(got);

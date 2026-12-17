@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -147,6 +148,24 @@ void main() {
 
       await store.remove(spec);
       expect(await store.isInstalled(spec), isFalse);
+    });
+
+    test('a connection that goes silent times out and keeps what arrived', () async {
+      final hang = Completer<void>();
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        req.response.contentLength = 200000;
+        req.response.add(List.filled(65536, 7));
+        await req.response.flush();
+        await hang.future; // then nothing
+      });
+      final file = ModelFile(name: 'slow.bin', url: 'http://127.0.0.1:${server.port}/slow', bytes: 200000, sha256: 'a' * 64);
+      final spec = ModelSpec(id: 's', kind: ModelKind.search, name: 'S', ramGb: 1, files: [file]);
+      final store = ModelStore(Directory(p.join(tmp.path, 'models3')), stallTimeout: const Duration(milliseconds: 300));
+      await expectLater(store.download(spec, onProgress: (_) {}), throwsA(isA<TimeoutException>()));
+      expect(File('${store.pathOf(file)}.part').lengthSync(), 65536);
+      hang.complete();
+      await server.close(force: true);
     });
 
     test('a corrupt download is rejected and removed', () async {

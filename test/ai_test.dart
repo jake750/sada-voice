@@ -92,6 +92,18 @@ void main() {
       expect(out.tasks.single.text, 'Call the bank about the card');
     });
 
+    test('unpunctuated Arabic from Whisper is split into tasks', () async {
+      final out = await brain.think(
+        'ملاحظات سريعة بعد اجتمع اليوم مع فريق التصميم نتفقنا على أن نتلقى النسخة الجديدة من الموقع في بداية الشهر القادمي '
+        'يجب أن أرسل الملفات النهاية إلى أحمد أقبل يوم الخميسي ولا تنسى أن تحجز قاعة الإجتمعات ليوم الأحدة وأن تتصل بالمقبات لتأكيد موعد التسليم',
+      );
+      expect(out.tasks.map((t) => t.text), [
+        'أرسل الملفات النهاية إلى أحمد أقبل يوم الخميسي',
+        'تحجز قاعة الإجتمعات ليوم الأحدة وأن تتصل بالمقبات لتأكيد موعد التسليم',
+      ]);
+      expect(out.tasks.map((t) => t.due), ['الخميس', 'الأحد']);
+    });
+
     test('Arabic lead-ins are dropped from the task', () async {
       final out = await brain.think('كان يوما طويلا. يجب أن أرسل الملفات إلى أحمد قبل يوم الخميس.');
       expect(out.tasks.single.text, 'أرسل الملفات إلى أحمد قبل يوم الخميس');

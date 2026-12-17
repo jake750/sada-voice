@@ -73,32 +73,41 @@ class ModelManager extends Notifier<Map<String, ModelState>> {
     var lastBytes = state[id]?.received ?? 0;
     var lastMs = 0;
     var speed = 0.0;
+    void onProgress(DownloadProgress p) {
+      final ms = sw.elapsedMilliseconds;
+      if (ms - lastMs >= 500) {
+        final inst = (p.received - lastBytes) * 1000 / (ms - lastMs);
+        speed = speed == 0 ? inst : speed * .7 + inst * .3; // smoothed, so the ETA doesn't jump
+        lastBytes = p.received;
+        lastMs = ms;
+      } else if (!p.verifying && p.received != p.total) {
+        return; // throttle UI updates to ~2/s
+      }
+      _set(
+        id,
+        ModelState(
+          p.verifying ? ModelPhase.verifying : ModelPhase.downloading,
+          received: p.received,
+          total: p.total,
+          bytesPerSecond: speed,
+        ),
+      );
+    }
+
     _set(id, ModelState(ModelPhase.downloading, received: lastBytes, total: spec.bytes));
     try {
-      await _store.download(
-        spec,
-        cancel: cancel,
-        onProgress: (p) {
-          final ms = sw.elapsedMilliseconds;
-          if (ms - lastMs >= 500) {
-            final inst = (p.received - lastBytes) * 1000 / (ms - lastMs);
-            speed = speed == 0 ? inst : speed * .7 + inst * .3; // smoothed, so the ETA doesn't jump
-            lastBytes = p.received;
-            lastMs = ms;
-          } else if (!p.verifying && p.received != p.total) {
-            return; // throttle UI updates to ~2/s
-          }
-          _set(
-            id,
-            ModelState(
-              p.verifying ? ModelPhase.verifying : ModelPhase.downloading,
-              received: p.received,
-              total: p.total,
-              bytesPerSecond: speed,
-            ),
-          );
-        },
-      );
+      // A dropped or silent connection retries a few times, resuming each time.
+      for (var attempt = 0;; attempt++) {
+        try {
+          await _store.download(spec, cancel: cancel, onProgress: onProgress);
+          break;
+        } on Object catch (e) {
+          final retryable = e is TimeoutException || (e is DioException && !CancelToken.isCancel(e));
+          if (!retryable || attempt >= 3 || cancel.isCancelled) rethrow;
+          await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
+          if (cancel.isCancelled) rethrow;
+        }
+      }
       _set(id, ModelState(ModelPhase.installed, received: spec.bytes, total: spec.bytes));
       ref.invalidate(enginesProvider);
     } on DioException catch (e) {
@@ -108,6 +117,8 @@ class ModelManager extends Notifier<Map<String, ModelState>> {
       } else {
         _set(id, ModelState(ModelPhase.failed, received: onDisk, total: spec.bytes, error: 'network'));
       }
+    } on TimeoutException {
+      _set(id, ModelState(ModelPhase.failed, received: await _store.bytesOnDisk(spec), total: spec.bytes, error: 'network'));
     } on ChecksumMismatch {
       _set(id, ModelState(ModelPhase.failed, received: 0, total: spec.bytes, error: 'checksum'));
     } catch (e) {
