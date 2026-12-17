@@ -60,8 +60,24 @@ themed icons. Below 24 px only the dot and the inner ring survive, which is stil
 ## Release and signing
 Push to `main`, no PRs. `npm run release` bumps `pubspec.yaml` and the About row; `.github/workflows/release.yml`
 sees an untagged version, builds a release APK (universal + arm64-only) signed from repository secrets and publishes
-`vX.Y.Z`. `check.yml` runs analyze + tests on every push. The release keystore lives outside the repo
+`vX.Y.Z`: split APKs only (`--split-per-abi --target-platform android-arm64,android-x64`, 76 MB arm64; a universal
+APK would still carry sherpa-onnx's 32-bit libraries). `check.yml` runs analyze + tests on every push. The release keystore lives outside the repo
 (`~/.android/sada-release.keystore`, path and passwords in the git-ignored `android/key.properties`);
 `scripts/setup-signing.ps1` uploads it to GitHub secrets and is run by the owner, never by an agent.
 Without `key.properties` a release build falls back to the debug key so `flutter run --release` still works.
-ABI filters keep arm64-v8a and x86_64 only: llama.cpp ships no 32-bit builds, and x86_64 keeps emulators working.
+Only arm64-v8a and x86_64 are built: llama.cpp ships no 32-bit builds, and x86_64 keeps emulators working.
+
+## Lessons from the emulator run (2026-12-17)
+- **Silence:** Whisper turns near-silent audio into short junk like `1/2"`. Clips are checked for sound (30 ms RMS
+  windows) before Whisper runs, and output without a single letter is dropped.
+- **Stalled downloads:** a download stream can go quiet forever with no error. The stream times out after 30 s of
+  silence and retries three times, each time resuming from the `.part` file.
+- **Spoken tasks win:** Qwen3.5 0.8B wrote good titles and summaries but dropped one of three English tasks and
+  invented one in Arabic. Tasks quoted from the transcript (cue phrases) are kept when any are found; the model's
+  tasks are used only when none are. Title, summary and tags still come from the model.
+- **Late search model:** notes recorded before EmbeddingGemma was installed had no vectors. The pipeline now
+  backfills them in its own queue (never two model calls at once), after new recordings.
+- **Search cutoff:** cosine scores of unrelated notes sit only a little below related ones, so an absolute threshold
+  let "money" match a note about a website hand-over. Meaning-only hits must also be within 0.08 of the best one.
+- **Arabic text:** Whisper rarely punctuates Arabic, so long runs are split before cue phrases (يجب، لا تنس، خاصني…).
+  Latin tags and sizes are wrapped in bidi isolates, dates use 0-9 like durations, and playback controls stay LTR.

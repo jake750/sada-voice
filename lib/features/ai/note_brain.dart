@@ -14,6 +14,15 @@ class BrainOutput {
   final String engine;
 }
 
+/// Tasks quoted from what was said beat tasks a small model rephrased: on
+/// the emulator Qwen3.5 0.8B dropped one of three tasks in English and
+/// invented one in Arabic, while the cue-phrase tasks were complete. The
+/// model keeps the title, summary and tags, and supplies tasks only when no
+/// cue phrase was found.
+BrainOutput preferSpokenTasks(BrainOutput model, BrainOutput spoken) => spoken.tasks.isEmpty
+    ? model
+    : BrainOutput(title: model.title, summary: model.summary, tasks: spoken.tasks, tags: model.tags, engine: model.engine);
+
 /// Turns a transcript into a title, summary, tasks and tags.
 abstract interface class NoteBrain {
   String get id;
@@ -220,6 +229,8 @@ abstract final class BrainPrompt {
   };
 
   /// Parses model output defensively. Returns null when unusable.
+  static String _capital(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
   static BrainOutput? parse(String raw, String engine) {
     final start = raw.indexOf('{');
     final end = raw.lastIndexOf('}');
@@ -235,11 +246,11 @@ abstract final class BrainPrompt {
         if (t is Map && t['text'] is String && (t['text'] as String).trim().isNotEmpty) {
           final due = t['due'];
           tasks.add(NoteTask(
-            text: (t['text'] as String).trim(),
+            text: _capital((t['text'] as String).trim()),
             due: due is String && due.trim().isNotEmpty && due.toLowerCase() != 'null' ? due.trim() : null,
           ));
         } else if (t is String && t.trim().isNotEmpty) {
-          tasks.add(NoteTask(text: t.trim()));
+          tasks.add(NoteTask(text: _capital(t.trim())));
         }
       }
       final tags = (j['tags'] as List? ?? const [])

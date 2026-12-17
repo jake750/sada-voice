@@ -19,6 +19,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sada/app/providers.dart';
 import 'package:sada/features/models/model_manager.dart';
 import 'package:sada/features/pipeline/pipeline.dart';
+import 'package:sada/features/ai/embedder.dart';
+import 'package:sada/features/ai/note_brain.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Note sample({String id = 'n1', NoteStatus status = NoteStatus.ready, DateTime? at, String? audioPath}) => Note(
@@ -247,5 +249,35 @@ void main() {
       expect(container.read(enginesProvider).brain.id, 'heuristic');
       await repo.close();
     });
+
+    test('notes recorded before the search model get indexed once it is there', () async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = await NoteRepository.open(factory: databaseFactoryFfi, path: p.join(tmp.path, 'backfill.db'));
+      final old = sample(id: 'old');
+      await repo.upsert(Note.fromRow({...old.toRow(), 'embedding': null}));
+      expect((await repo.byId('old'))!.embedding, isNull);
+      final container = ProviderContainer(
+        overrides: [
+          prefsProvider.overrideWithValue(await SharedPreferences.getInstance()),
+          repositoryProvider.overrideWithValue(repo),
+          appDirProvider.overrideWithValue(tmp),
+          enginesProvider.overrideWithValue(Engines(brain: const HeuristicBrain(), embedder: _FakeEmbedder())),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(pipelineProvider.notifier).recover();
+      for (var i = 0; i < 50 && (await repo.byId('old'))!.embedding == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect((await repo.byId('old'))!.embedding, isNotNull);
+      await repo.close();
+    });
   });
+}
+
+class _FakeEmbedder implements Embedder {
+  @override
+  Future<Float32List> embedDocument(String text, {String? title}) async => Float32List.fromList([1, 0, 0]);
+  @override
+  Future<Float32List> embedQuery(String text) async => Float32List.fromList([1, 0, 0]);
 }

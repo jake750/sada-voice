@@ -27,12 +27,15 @@ class PipelineState {
 class Pipeline extends Notifier<PipelineState> {
   final _queue = Queue<String>();
   bool _running = false;
+  bool _backfillPending = false;
 
   @override
   PipelineState build() {
     // A newly installed speech model picks up notes that were waiting for it.
     ref.listen(enginesProvider, (prev, next) {
       if (prev?.speech == null && next.speech != null) unawaited(_requeueWaiting());
+      // A newly installed search model indexes the notes recorded before it.
+      if (prev?.embedder == null && next.embedder != null) scheduleBackfill();
     });
     return const PipelineState();
   }
@@ -43,6 +46,14 @@ class Pipeline extends Notifier<PipelineState> {
       enqueue(n.id);
     }
     await _requeueWaiting();
+    scheduleBackfill();
+  }
+
+  /// Gives search vectors to finished notes that have none. Runs in the same
+  /// queue as new notes (never two model calls at once) and yields to them.
+  void scheduleBackfill() {
+    _backfillPending = true;
+    unawaited(_pump());
   }
 
   Future<void> _requeueWaiting() async {
@@ -78,7 +89,12 @@ class Pipeline extends Notifier<PipelineState> {
     if (_running) return;
     _running = true;
     try {
-      while (_queue.isNotEmpty) {
+      while (_queue.isNotEmpty || _backfillPending) {
+        if (_queue.isEmpty) {
+          _backfillPending = false;
+          await _backfillEmbeddings();
+          continue;
+        }
         final id = _queue.removeFirst();
         state = PipelineState(currentId: id, queued: _queue.toList());
         await _process(id);
@@ -129,6 +145,34 @@ class Pipeline extends Notifier<PipelineState> {
     }
   }
 
+  Future<void> _backfillEmbeddings() async {
+    final repo = ref.read(repositoryProvider);
+    final missing = (await repo.all())
+        .where((n) => n.status == NoteStatus.ready && n.embedding == null && n.transcript.trim().isNotEmpty)
+        .map((n) => n.id)
+        .toList();
+    for (final id in missing) {
+      if (_queue.isNotEmpty) {
+        _backfillPending = true; // new recordings first; finish afterwards
+        return;
+      }
+      final embedder = ref.read(enginesProvider).embedder;
+      if (embedder == null) return;
+      final n = await repo.byId(id);
+      if (n == null || n.status != NoteStatus.ready || n.embedding != null) continue;
+      try {
+        final v = await embedder.embedDocument(noteDocument(n), title: n.title);
+        // Re-read: the user may have edited the note while it was embedding.
+        final fresh = await repo.byId(id);
+        if (fresh != null && fresh.status == NoteStatus.ready && fresh.transcript == n.transcript && fresh.title == n.title) {
+          await repo.upsert(fresh.copyWith(embedding: v));
+        }
+      } catch (e) {
+        debugPrint('backfill embedding failed for $id: $e');
+      }
+    }
+  }
+
   Future<void> _think(Note start) async {
     final repo = ref.read(repositoryProvider);
     final engines = ref.read(enginesProvider);
@@ -138,6 +182,9 @@ class Pipeline extends Notifier<PipelineState> {
     BrainOutput out;
     try {
       out = await engines.brain.think(note.transcript, language: note.language);
+      if (out.engine != 'heuristic') {
+        out = preferSpokenTasks(out, await const HeuristicBrain().think(note.transcript, language: note.language));
+      }
     } catch (e) {
       debugPrint('brain failed, using heuristic: $e');
       out = await const HeuristicBrain().think(note.transcript, language: note.language);

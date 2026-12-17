@@ -50,8 +50,11 @@ String normalizeForSearch(String s) => s
     .replaceAll('ئ', 'ي');
 
 /// Hybrid search: every keyword hit ranks first, then meaning-based matches
-/// above [threshold]. Pure function so it is unit tested without a model.
-List<SearchHit> rankNotes(List<Note> notes, String query, {Float32List? queryVector, double threshold = .32}) {
+/// above [threshold] and within [gap] of the best one (cosine scores of
+/// unrelated notes sit only a little below related ones, so an absolute
+/// threshold alone let "money" match a note about a website hand-over).
+/// Pure function so it is unit tested without a model.
+List<SearchHit> rankNotes(List<Note> notes, String query, {Float32List? queryVector, double threshold = .32, double gap = .08}) {
   final q = normalizeForSearch(query.trim());
   if (q.isEmpty) return notes.map((n) => SearchHit(n, 0)).toList();
   final terms = q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).map(_stripArticle).toList();
@@ -66,6 +69,8 @@ List<SearchHit> rankNotes(List<Note> notes, String query, {Float32List? queryVec
       hits.add(SearchHit(n, sem + kwHits * .05));
     }
   }
+  final bestMeaning = hits.where((h) => !h.keyword).fold<double>(0, (m, h) => math.max(m, h.score));
+  hits.removeWhere((h) => !h.keyword && h.score < bestMeaning - gap);
   hits.sort((a, b) => b.score.compareTo(a.score));
   return hits;
 }

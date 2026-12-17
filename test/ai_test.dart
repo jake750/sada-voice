@@ -162,6 +162,22 @@ void main() {
       expect(out.tasks.single.text, 'اتصل بأحمد');
     });
 
+    test('task text from the model starts with a capital', () {
+      final out = BrainPrompt.parse('{"title":"Budget Call","summary":"s","tasks":[{"text":"email Sarah the budget","due":"Friday"},"book the room"],"tags":[]}', 'm')!;
+      expect(out.tasks.map((t) => t.text), ['Email Sarah the budget', 'Book the room']);
+    });
+
+    test('spoken tasks win over model tasks; the model fills in when there are none', () {
+      const model = BrainOutput(title: 'Budget Call', summary: 's', tasks: [NoteTask(text: 'Email Sarah')], tags: ['budget'], engine: 'qwen');
+      const spoken = BrainOutput(title: 't', summary: 'x', tasks: [NoteTask(text: 'Email Sarah by Friday'), NoteTask(text: 'Ask Omar for quotes')], tags: [], engine: 'heuristic');
+      final merged = preferSpokenTasks(model, spoken);
+      expect(merged.title, 'Budget Call');
+      expect(merged.engine, 'qwen');
+      expect(merged.tasks.map((t) => t.text), ['Email Sarah by Friday', 'Ask Omar for quotes']);
+      const none = BrainOutput(title: 't', summary: 'x', tasks: [], tags: [], engine: 'heuristic');
+      expect(preferSpokenTasks(model, none).tasks.single.text, 'Email Sarah');
+    });
+
     test('rejects broken or empty output', () {
       expect(BrainPrompt.parse('no json here', 'm'), isNull);
       expect(BrainPrompt.parse('{"title": "x", "summary": ', 'm'), isNull);
@@ -201,6 +217,16 @@ void main() {
       expect(hits.map((h) => h.note.id), ['keyword', 'meaning']);
       expect(hits.first.keyword, isTrue);
       expect(hits.first.snippet, contains('budget'));
+    });
+
+    test('a meaning-only match far below the best one is dropped', () {
+      final q = Float32List.fromList([1, 0]);
+      final notes = [
+        _note('close', title: 'Budget', emb: Float32List.fromList([.95, .31])),
+        _note('near', title: 'Invoice', emb: Float32List.fromList([.92, .39])),
+        _note('weaker', title: 'Website', emb: Float32List.fromList([.6, .8])),
+      ];
+      expect(rankNotes(notes, 'money', queryVector: q).map((h) => h.note.id), ['close', 'near']);
     });
 
     test('keyword-only search without vectors', () {
