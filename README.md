@@ -79,7 +79,7 @@ Release builds run on GitHub Actions: `npm run release` bumps the version, and t
 
 ## Tests
 
-47 tests: transcript timing and tap-to-seek lookup, the heuristic brain in English and Arabic dialects, LLM output parsing, hybrid search ranking, the note database, resumable downloads with SHA-256 checks and a stalled connection against a local server, silence detection before Whisper, recorder maths, export formats, and widget tests for the main screens in English, Arabic RTL and dark mode.
+49 tests: transcript timing and tap-to-seek lookup, the heuristic brain in English and Arabic dialects, LLM output parsing, hybrid search ranking, the note database, resumable downloads with SHA-256 checks and a stalled connection against a local server, silence detection before Whisper, recorder maths, export formats, and widget tests for the main screens in English, Arabic RTL and dark mode.
 
 ## Licences
 

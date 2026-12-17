@@ -30,6 +30,10 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- The widget's sada://record link is handled by home_widget in
+                 Dart. Flutter's own deep linking would also push a route for it,
+                 stacking a second home screen on every widget tap. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

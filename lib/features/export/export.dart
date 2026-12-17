@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/format.dart';
@@ -57,15 +61,23 @@ abstract final class NoteExport {
   static Future<void> shareText(String text, {String? subject}) =>
       SharePlus.instance.share(ShareParams(text: text, subject: subject));
 
-  static Future<void> shareAudio(Note n, {String? title}) => SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(n.audioPath, mimeType: 'audio/wav')],
-          fileNameOverrides: ['${_safe(title ?? 'sada-note')}.wav'],
-          subject: title,
-        ),
-      );
+  /// share_plus ignores fileNameOverrides on Android and iOS when the file has
+  /// a path, so the receiving app saw the note's id. Share a copy named after
+  /// the title instead.
+  static Future<void> shareAudio(Note n, {String? title}) async {
+    final dir = Directory(p.join((await getTemporaryDirectory()).path, 'shared_audio'));
+    final copy = await namedCopy(File(n.audioPath), dir, '${safeFileName(title ?? '')}.wav');
+    await SharePlus.instance.share(ShareParams(files: [XFile(copy.path, mimeType: 'audio/wav')], subject: title));
+  }
 
-  static String _safe(String s) {
+  /// Copies [src] into an emptied [dir] as [name]; earlier shares are removed.
+  static Future<File> namedCopy(File src, Directory dir, String name) async {
+    if (await dir.exists()) await dir.delete(recursive: true);
+    await dir.create(recursive: true);
+    return src.copy(p.join(dir.path, name));
+  }
+
+  static String safeFileName(String s) {
     final t = s.replaceAll(RegExp(r'[\\/:*?"<>|\n]'), ' ').trim();
     return t.isEmpty ? 'sada-note' : (t.length > 60 ? t.substring(0, 60) : t);
   }

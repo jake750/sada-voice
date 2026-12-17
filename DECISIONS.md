@@ -77,6 +77,11 @@ Only arm64-v8a and x86_64 are built: llama.cpp ships no 32-bit builds, and x86_6
   tasks are used only when none are. Title, summary and tags still come from the model.
 - **Copied instructions:** the same model titled an Arabic note "3 to 7 words", copied from the prompt. The prompt
   now has no literal to copy, such titles are dropped, and the transcript's title is used instead.
+- **Widget taps stacked routes:** Flutter's own deep linking pushed a route for the widget's `sada://record`
+  link on top of home_widget's handler, so each tap left an extra home screen behind the recorder.
+  `flutter_deeplinking_enabled` is off, and `RecordScreen.open` ignores a second open while one is showing.
+- **Shared audio was named by id:** share_plus ignores `fileNameOverrides` on Android when the file has a path.
+  The app now shares a copy named after the note's title from a temp folder that is emptied on each share.
 - **Late search model:** notes recorded before EmbeddingGemma was installed had no vectors. The pipeline now
   backfills them in its own queue (never two model calls at once), after new recordings.
 - **Search cutoff:** cosine scores of unrelated notes sit only a little below related ones, so an absolute threshold

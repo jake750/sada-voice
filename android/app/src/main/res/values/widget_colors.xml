@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quick-record widget, same tokens as the app (lib/core/theme/tokens.dart). -->
+<resources>
+    <color name="widget_surface">#FFFFFFFF</color>
+    <color name="widget_ink">#FF1B1A17</color>
+    <color name="widget_orb">#FFE0532F</color>
+    <color name="widget_on_orb">#FFFFFFFF</color>
+</resources>

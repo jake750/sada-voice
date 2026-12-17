@@ -16,7 +16,21 @@ import 'recorder_controller.dart';
 class RecordScreen extends ConsumerStatefulWidget {
   const RecordScreen({super.key});
 
-  static Future<void> open(BuildContext context) => Navigator.of(context).push(
+  static bool _showing = false;
+
+  /// Opens the recorder unless it is already showing: tapping the home-screen
+  /// widget again mid-recording must not stack a second, idle recorder.
+  static Future<void> open(BuildContext context) async {
+    if (_showing) return;
+    _showing = true;
+    try {
+      await _push(context);
+    } finally {
+      _showing = false;
+    }
+  }
+
+  static Future<void> _push(BuildContext context) => Navigator.of(context).push(
         PageRouteBuilder<void>(
           opaque: true,
           transitionDuration: Motion.bounceDuration,

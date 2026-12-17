@@ -227,6 +227,19 @@ void main() {
       expect(md, contains('**[0:00]** email sara the budget'));
       expect(md, contains('#work #budget'));
     });
+
+    test('shared audio is a copy named after the title, earlier copies removed', () async {
+      final src = File(p.join(tmp.path, '1e50f2f4-5aef.wav'))..writeAsBytesSync([1, 2, 3]);
+      final dir = Directory(p.join(tmp.path, 'shared_audio'));
+      final old = await NoteExport.namedCopy(src, dir, 'old.wav');
+      final copy = await NoteExport.namedCopy(src, dir, '${NoteExport.safeFileName('Budget call: Q3/Q4')}.wav');
+      expect(p.basename(copy.path), 'Budget call  Q3 Q4.wav');
+      expect(copy.readAsBytesSync(), [1, 2, 3]);
+      expect(old.existsSync(), isFalse);
+      expect(src.existsSync(), isTrue);
+      expect(NoteExport.safeFileName('  '), 'sada-note');
+      expect(NoteExport.safeFileName('تسليم الموقع الجديد'), 'تسليم الموقع الجديد');
+    });
   });
 
   group('app startup', () {
