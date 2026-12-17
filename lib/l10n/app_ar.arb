@@ -18,6 +18,7 @@
   "statusIndexing": "جارٍ الفهرسة للبحث",
   "statusNeedsModel": "يحتاج نموذج الكلام",
   "statusFailed": "تعذّرت معالجة هذه الملاحظة",
+  "micFailed": "تعذّر تشغيل الميكروفون، حاول مرة أخرى",
   "workNotes": "جارٍ العمل على ملاحظاتك",
   "workDownload": "جارٍ تنزيل نموذج",
   "retranscribeAr": "أعد التفريغ بالعربية",

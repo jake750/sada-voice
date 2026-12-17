@@ -203,6 +203,12 @@ abstract class AppLocalizations {
   /// **'Couldn’t process this note'**
   String get statusFailed;
 
+  /// No description provided for @micFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t start the microphone. Try again'**
+  String get micFailed;
+
   /// No description provided for @workNotes.
   ///
   /// In en, this message translates to:

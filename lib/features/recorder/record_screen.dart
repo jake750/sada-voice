@@ -128,9 +128,12 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
     // waveform below follow them, not the whole screen.
     final st = ref.watch(recorderProvider.select((s) => (phase: s.phase, interrupted: s.interrupted, live: s.live)));
     final paused = st.phase == RecPhase.paused;
-    ref.listen(recorderProvider.select((s) => s.phase), (prev, next) {
-      final ended = prev == RecPhase.recording || prev == RecPhase.paused || prev == RecPhase.saving;
-      if (next == RecPhase.idle && ended && mounted) _close();
+    ref.listen(recorderProvider.select((s) => (phase: s.phase, failed: s.failed)), (prev, next) {
+      final was = prev?.phase;
+      final ended = was == RecPhase.recording || was == RecPhase.paused || was == RecPhase.saving;
+      if (next.phase != RecPhase.idle || !(ended || next.failed) || !mounted) return;
+      if (next.failed) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.micFailed)));
+      _close();
     });
 
     return PopScope(

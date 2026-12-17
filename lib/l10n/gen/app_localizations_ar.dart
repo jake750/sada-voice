@@ -70,6 +70,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get statusFailed => 'تعذّرت معالجة هذه الملاحظة';
 
   @override
+  String get micFailed => 'تعذّر تشغيل الميكروفون، حاول مرة أخرى';
+
+  @override
   String get workNotes => 'جارٍ العمل على ملاحظاتك';
 
   @override

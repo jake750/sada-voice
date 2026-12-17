@@ -70,6 +70,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statusFailed => 'Couldn’t process this note';
 
   @override
+  String get micFailed => 'Couldn\'t start the microphone. Try again';
+
+  @override
   String get workNotes => 'Working on your notes';
 
   @override

@@ -124,6 +124,10 @@ Only arm64-v8a and x86_64 are built: llama.cpp ships no 32-bit builds, and x86_6
 - **Contrast:** muted text, success and danger reach 4.5:1 on every surface in both themes (a test checks it).
 - **Release safety:** the release workflow runs analyze and the tests before building, and in CI a build without
   the release key fails instead of being signed with the debug key.
+- **A mic that never opens (found on the emulator):** the audio service crashed while the mic was opening, and the
+  recorder's `start()` never returned. The screen stayed on "Starting the mic" with back and every button disabled.
+  Opening the mic now has a 10 s limit; if it throws or times out, the empty note is deleted, the service stops,
+  and the screen closes with "Couldn't start the microphone. Try again".
 - **Not done, on purpose:** Opus/AAC recording (Whisper needs 16 kHz PCM; decoding would add a codec for a few MB
   per hour), removing `libmtmd.so` (llamadart's own library links against it), importing audio shared from other
   apps and a backup file (both need audio decoding and a file format; left as follow-ups), FTS5 (the list is

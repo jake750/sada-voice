@@ -20,8 +20,12 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// Plays the platform recorder: reports state changes like the real one,
 /// and lets a test raise an interruption.
 class _FakeRecorder implements AudioRecorder {
+  _FakeRecorder({this.onStart});
   final states = StreamController<RecordState>.broadcast();
   final amps = StreamController<Amplitude>.broadcast();
+
+  /// Replaces a normal start (to make it throw or hang).
+  final Future<void> Function()? onStart;
 
   void interrupt() => states.add(RecordState.pause);
   void interruptionEnds() => states.add(RecordState.record);
@@ -29,7 +33,10 @@ class _FakeRecorder implements AudioRecorder {
   @override
   Future<bool> hasPermission({bool request = true}) async => true;
   @override
-  Future<void> start(RecordConfig config, {required String path}) async => states.add(RecordState.record);
+  Future<void> start(RecordConfig config, {required String path}) async {
+    if (onStart != null) return onStart!();
+    states.add(RecordState.record);
+  }
   @override
   Future<void> pause() async => states.add(RecordState.pause);
   @override
@@ -54,10 +61,19 @@ const _labels = RecordingLabels(title: 'Recording', paused: 'Paused', interrupte
 
 /// A recorder that only moves through states, for the screen tests.
 class _ScriptedRecorder extends RecorderController {
+  static bool micFails = false;
   @override
   RecorderState build() => const RecorderState();
   @override
-  Future<void> start(RecordingLabels labels) async => state = const RecorderState(phase: RecPhase.recording, noteId: 'n', elapsed: Duration(seconds: 9));
+  Future<void> start(RecordingLabels labels) async {
+    if (micFails) {
+      state = const RecorderState(phase: RecPhase.starting);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      state = const RecorderState(failed: true);
+      return;
+    }
+    state = const RecorderState(phase: RecPhase.recording, noteId: 'n', elapsed: Duration(seconds: 9));
+  }
   @override
   Future<String?> stop() async {
     state = const RecorderState();
@@ -137,6 +153,30 @@ void main() {
       await settle();
       expect(c.read(recorderProvider).phase, RecPhase.recording);
     });
+
+    for (final (name, broken) in [
+      ('throws', () => _FakeRecorder(onStart: () async => throw StateError('mic busy'))),
+      ('never returns', () => _FakeRecorder(onStart: () => Completer<void>().future)),
+    ]) {
+      test('a mic that $name gives the take up and leaves no note', () async {
+        final c2 = ProviderContainer(
+          overrides: [
+            prefsProvider.overrideWithValue(await SharedPreferences.getInstance()),
+            repositoryProvider.overrideWithValue(repo),
+            appDirProvider.overrideWithValue(tmp),
+            audioRecorderFactoryProvider.overrideWithValue(broken),
+            micStartTimeoutProvider.overrideWithValue(const Duration(milliseconds: 50)),
+          ],
+        );
+        addTearDown(c2.dispose);
+        await c2.read(recorderProvider.notifier).start(_labels);
+        final st = c2.read(recorderProvider);
+        expect(st.phase, RecPhase.idle);
+        expect(st.failed, isTrue);
+        expect(await repo.all(), isEmpty);
+        expect(Directory(p.join(tmp.path, 'audio')).listSync(), isEmpty);
+      });
+    }
 
     test('stopping saves the note and queues it', () async {
       final rec = c.read(recorderProvider.notifier);
@@ -225,6 +265,19 @@ void main() {
       await frames(tester);
       expect(find.byIcon(Icons.close_rounded), findsNothing);
       expect(find.byIcon(Icons.delete_outline_rounded), findsOneWidget);
+    });
+
+    testWidgets('a mic that fails to start closes the screen and says so', (tester) async {
+      _ScriptedRecorder.micFails = true;
+      addTearDown(() => _ScriptedRecorder.micFails = false);
+      await pumpHome(tester);
+      await tester.tap(find.text('record'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Starting the mic'), findsOneWidget);
+      await frames(tester);
+      expect(find.byType(RecordScreen), findsNothing);
+      expect(find.text("Couldn't start the microphone. Try again"), findsOneWidget);
     });
 
     testWidgets('opening the recorder twice shows one screen', (tester) async {

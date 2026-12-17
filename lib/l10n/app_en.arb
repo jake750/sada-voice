@@ -20,6 +20,7 @@
   "statusIndexing": "Indexing for search",
   "statusNeedsModel": "Needs the speech model",
   "statusFailed": "Couldn’t process this note",
+  "micFailed": "Couldn't start the microphone. Try again",
   "workNotes": "Working on your notes",
   "workDownload": "Downloading a model",
   "retranscribeAr": "Transcribe again in Arabic",

@@ -24,6 +24,7 @@ class RecorderState {
     this.levels = const [],
     this.noteId,
     this.interrupted = false,
+    this.failed = false,
   });
   final RecPhase phase;
   final Duration elapsed;
@@ -31,6 +32,9 @@ class RecorderState {
   /// Paused by the system (a call, another app taking the mic), not by the
   /// user. The user resumes.
   final bool interrupted;
+
+  /// The mic could not be opened; the screen closes and says so.
+  final bool failed;
 
   /// Recent loudness values 0..1, newest last (live waveform).
   final List<double> levels;
@@ -143,24 +147,41 @@ class RecorderController extends Notifier<RecorderState> {
     _startedAt = DateTime.now();
 
     // The note row exists from second one, so a crash never loses a recording.
-    await ref.read(repositoryProvider).insert(Note(id: id, createdAt: _startedAt!, audioPath: _path!, status: NoteStatus.recording));
+    final note = Note(id: id, createdAt: _startedAt!, audioPath: _path!, status: NoteStatus.recording);
+    await ref.read(repositoryProvider).insert(note);
 
-    if (Platform.isAndroid) {
-      await RecordingService.start(title: labels.title, text: '0:00', pauseLabel: labels.pause, stopLabel: labels.stop);
+    Future<void> open() async {
+      if (Platform.isAndroid) {
+        await RecordingService.start(title: labels.title, text: '0:00', pauseLabel: labels.pause, stopLabel: labels.stop);
+      }
+      await rec.start(
+        const RecordConfig(
+          encoder: AudioEncoder.wav,
+          sampleRate: 16000,
+          numChannels: 1,
+          autoGain: true,
+          noiseSuppress: true,
+          // A call or another app taking the mic pauses the take; the user
+          // resumes it (see onStateChanged below).
+          audioInterruption: AudioInterruptionMode.pause,
+        ),
+        path: _path!,
+      );
     }
-    await rec.start(
-      const RecordConfig(
-        encoder: AudioEncoder.wav,
-        sampleRate: 16000,
-        numChannels: 1,
-        autoGain: true,
-        noiseSuppress: true,
-        // A call or another app taking the mic pauses the take; the user
-        // resumes it (see onStateChanged below).
-        audioInterruption: AudioInterruptionMode.pause,
-      ),
-      path: _path!,
-    );
+
+    try {
+      await open().timeout(ref.read(micStartTimeoutProvider));
+    } catch (_) {
+      // The mic is busy, or the audio service died while it opened (seen on
+      // the emulator): start() threw or never returned. Give the take up
+      // instead of leaving a screen that never starts and can't be left.
+      _rec = null;
+      unawaited(rec.dispose().then((_) {}, onError: (_) {})); // may hang as well
+      if (Platform.isAndroid) await RecordingService.stop();
+      await ref.read(repositoryProvider).delete(note);
+      state = const RecorderState(failed: true);
+      return;
+    }
     // The recorder pauses and resumes on its own for interruptions; follow it
     // so the clock, the screen and the notification stay true.
     _stateSub = rec.onStateChanged().listen((s) {
@@ -265,3 +286,6 @@ class RecorderController extends Notifier<RecorderState> {
 }
 
 final recorderProvider = NotifierProvider<RecorderController, RecorderState>(RecorderController.new);
+
+/// How long the mic may take to open before the take is given up.
+final micStartTimeoutProvider = Provider<Duration>((ref) => const Duration(seconds: 10));
