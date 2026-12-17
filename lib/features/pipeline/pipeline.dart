@@ -227,7 +227,7 @@ class Pipeline extends Notifier<PipelineState> {
       try {
         out = await engines.brain.think(transcript, language: language);
         if (out.engine != 'heuristic') {
-          out = mergeWithSpoken(out, await rules.think(transcript, language: language));
+          out = mergeWithSpoken(out, await rules.think(transcript, language: language), transcript: transcript);
         }
       } catch (e) {
         debugPrint('brain failed, using heuristic: $e');

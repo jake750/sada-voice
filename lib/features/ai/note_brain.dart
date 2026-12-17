@@ -14,19 +14,47 @@ class BrainOutput {
   final String engine;
 }
 
-/// Tasks quoted from what was said beat tasks a small model rephrased: on
-/// the emulator Qwen3.5 0.8B dropped one of three tasks in English and
-/// invented one in Arabic, while the cue-phrase tasks were complete. The
-/// model keeps the title, summary and tags, and supplies tasks only when no
-/// cue phrase was found.
-/// A model title that was rejected (empty) falls back to the transcript's.
-BrainOutput mergeWithSpoken(BrainOutput model, BrainOutput spoken) => BrainOutput(
-      title: model.title.isEmpty ? spoken.title : model.title,
-      summary: model.summary,
-      tasks: spoken.tasks.isEmpty ? model.tasks : spoken.tasks,
-      tags: model.tags,
-      engine: model.engine,
-    );
+/// Tasks quoted from what was said come first: on the emulator Qwen3.5 0.8B
+/// dropped one of three tasks in English and invented one in Arabic, while
+/// the cue-phrase tasks were complete. The model's tasks are added when they
+/// are new (not the same action in other words) and grounded (most of their
+/// words were actually said), so one stray cue phrase can't wipe out a good
+/// model list and an invented task can't slip in. The model keeps the title,
+/// summary and tags; a rejected (empty) model title falls back to the
+/// transcript's.
+BrainOutput mergeWithSpoken(BrainOutput model, BrainOutput spoken, {required String transcript}) {
+  final said = _contentWords(transcript).toSet();
+  final tasks = [...spoken.tasks];
+  for (final t in model.tasks) {
+    final words = _contentWords(t.text).toSet();
+    if (words.isEmpty) continue;
+    final grounded = words.where(said.contains).length / words.length >= .5;
+    final dupe = tasks.any((s) => _overlap(words, _contentWords(s.text).toSet()) >= .5);
+    if (grounded && !dupe && tasks.length < 8) tasks.add(t);
+  }
+  return BrainOutput(
+    title: model.title.isEmpty ? spoken.title : model.title,
+    summary: model.summary,
+    tasks: tasks,
+    tags: model.tags,
+    engine: model.engine,
+  );
+}
+
+/// Words that carry meaning, folded so "إرسال" and "ارسال" compare equal.
+Iterable<String> _contentWords(String s) => s
+    .toLowerCase()
+    .replaceAll(RegExp('[\u064B-\u0652\u0640]'), '')
+    .replaceAll(RegExp('[\u0622\u0623\u0625\u0671]'), '\u0627')
+    .replaceAll(RegExp(r'[^\p{L}\p{N}\s]', unicode: true), ' ')
+    .split(RegExp(r'\s+'))
+    .map((w) => w.length > 4 && w.startsWith('\u0627\u0644') ? w.substring(2) : w)
+    .where((w) => w.length > 2 && !HeuristicBrain.stopWords.contains(w));
+
+double _overlap(Set<String> a, Set<String> b) {
+  if (a.isEmpty || b.isEmpty) return 0;
+  return a.intersection(b).length / (a.length < b.length ? a.length : b.length);
+}
 
 /// Turns a transcript into a title, summary, tasks and tags.
 abstract interface class NoteBrain {
@@ -47,10 +75,20 @@ class HeuristicBrain implements NoteBrain {
   static final _sentenceSplit = RegExp(r'(?<=[.!?؟。])\s+|\n+|(?<=[،,])\s+(?=(?:and then|then|ثم|وبعدين|ومن بعد)\b)');
 
   // English + MSA + Maghrebi/Egyptian cue phrases that introduce an action.
+  // "I'll" and "let's" count only before an action verb ("I'll be honest"
+  // is not a task), and "to do" was dropped ("what to do next"). Arabic cues
+  // are whole words (with an optional و/ف in front): without the boundaries
+  // "كلم" matched الكلمة, "سجل" تسجيل, "تذكر" تذكرة, "اتصل" الاتصال and
+  // "تفكر" تفكير. A few cues are prefixes on purpose: "باش ن…" (going to),
+  // "عايز ا…" (I want to).
+  static const _actionVerbs = 'call|email|text|buy|send|book|pay|finish|submit|schedule|ask|check|order|pick up|reply|write|fix|prepare|bring|get';
   static final _taskCues = RegExp(
-    r"\b(i need to|i have to|i've got to|i must|i should|we need to|we should|remember to|don't forget to|dont forget to|remind me to|todo|to do|make sure to|let's|i'll|i will)\b"
-    r'|(لازم|لازمني|خاصني|خصني|يلزمني|يجب|ينبغي|لا تنس|ما تنساش|ماتنساش|متنساش|نسيت ما|تذكر|تفكر|نتفكر|باش ن|بش ن|هنعمل|حنعمل|عايز ا|عاوز ا|محتاج ا|اتصل|كلم|اشتري|نشري|نبعث|ابعث|ادفع|احجز|سجل)',
+    r"\b(?:i need to|i have to|i've got to|i must|i should|we need to|we should|remember to|don't forget to|dont forget to|remind me to|todo|make sure to)\b"
+    r"|\b(?:i'll|i will|let's|let us|we'll|we will) (?:" + _actionVerbs + r')\b'
+    r'|(?<![\p{L}\p{M}])[وف]?(?:لازم|لازمني|خاصني|خصني|يلزمني|يجب|ينبغي|ما تنساش|ماتنساش|متنساش|تذكر|تفكر|نتفكر|هنعمل|حنعمل|اتصل|نتصل|كلم|نكلم|اشتري|نشري|نبعث|ابعث|ادفع|نخلص|احجز|نحجز|سجل|نسجل)(?![\p{L}\p{M}])'
+    r'|(?<![\p{L}\p{M}])[وف]?(?:لا تنس\p{L}*|باش ن\p{L}|بش ن\p{L}|عايز ا\p{L}|عاوز ا\p{L}|محتاج ا\p{L})',
     caseSensitive: false,
+    unicode: true,
   );
 
   // Bare verbs only count as a task when they open the sentence ("Call the
@@ -79,6 +117,8 @@ class HeuristicBrain implements NoteBrain {
     r'|(اليوم|الليلة|غدوة|غدا|بكرة|بكره|الأسبوع الجاي|الاسبوع القادم|السمانة الجاية|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|السبت|الأحد|الاحد)',
     caseSensitive: false,
   );
+
+  static const stopWords = _stop;
 
   static const _stop = {
     'the', 'a', 'an', 'and', 'or', 'but', 'to', 'of', 'in', 'on', 'for', 'is', 'it', 'that', 'this', 'i', 'we', 'you',

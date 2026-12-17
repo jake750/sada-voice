@@ -135,6 +135,23 @@ void main() {
       expect(out.tasks.first.due, 'غدوة');
     });
 
+    test('cue words inside other words are not tasks', () async {
+      // Each sentence hid a cue: كلم in الكلمة, سجل in المسجلة, اشتري in
+      // اشتريت and تذكر in تذكرة, اتصل in اتصلت; "I'll be", "to do" and
+      // "let's see" are not actions.
+      final ar = await brain.think('كتبت الكلمة الجديدة في الدرس. المحاضرة المسجلة كانت واضحة. اشتريت تذكرة القطار أمس. اتصلت بي أمي في المساء.');
+      expect(ar.tasks, isEmpty);
+      final en = await brain.think("I'll be honest, the demo went well. We talked about what to do next quarter. Let's see how it goes.");
+      expect(en.tasks, isEmpty);
+    });
+
+    test('whole-word Arabic cues and action-verb English cues still count', () async {
+      final ar = await brain.think('لازم نكلم المورد غدا. وكلم أحمد على الفاتورة.');
+      expect(ar.tasks, hasLength(2));
+      final en = await brain.think("I'll call the landlord tomorrow. Let's book the venue for Friday.");
+      expect(en.tasks.map((t) => t.text), ["I'll call the landlord tomorrow", "Let's book the venue for Friday"]);
+    });
+
     test('empty transcript gives an empty result', () async {
       final out = await brain.think('   ');
       expect(out.title, isEmpty);
@@ -167,22 +184,40 @@ void main() {
       expect(out.tasks.map((t) => t.text), ['Email Sarah the budget', 'Book the room']);
     });
 
-    test('spoken tasks win over model tasks; the model fills in when there are none', () {
-      const model = BrainOutput(title: 'Budget Call', summary: 's', tasks: [NoteTask(text: 'Email Sarah')], tags: ['budget'], engine: 'qwen');
+    test('spoken tasks come first; new model tasks are added only if they were said', () {
+      const transcript = 'Email Sarah by Friday about the budget, ask Omar for quotes, and the printer needs new toner.';
+      const model = BrainOutput(
+        title: 'Budget Call',
+        summary: 's',
+        tasks: [
+          NoteTask(text: 'Email Sarah'), // the same as a spoken task
+          NoteTask(text: 'Order toner for the printer'), // said, with no cue phrase
+          NoteTask(text: 'Plan the company retreat'), // never said
+        ],
+        tags: ['budget'],
+        engine: 'qwen',
+      );
       const spoken = BrainOutput(title: 't', summary: 'x', tasks: [NoteTask(text: 'Email Sarah by Friday'), NoteTask(text: 'Ask Omar for quotes')], tags: [], engine: 'heuristic');
-      final merged = mergeWithSpoken(model, spoken);
+      final merged = mergeWithSpoken(model, spoken, transcript: transcript);
       expect(merged.title, 'Budget Call');
       expect(merged.engine, 'qwen');
-      expect(merged.tasks.map((t) => t.text), ['Email Sarah by Friday', 'Ask Omar for quotes']);
+      expect(merged.tasks.map((t) => t.text), ['Email Sarah by Friday', 'Ask Omar for quotes', 'Order toner for the printer']);
       const none = BrainOutput(title: 't', summary: 'x', tasks: [], tags: [], engine: 'heuristic');
-      expect(mergeWithSpoken(model, none).tasks.single.text, 'Email Sarah');
+      expect(mergeWithSpoken(model, none, transcript: transcript).tasks.map((t) => t.text), ['Email Sarah', 'Order toner for the printer']);
+    });
+
+    test('an Arabic model task that rephrases a spoken one is not added twice', () {
+      const transcript = 'لازم نرسل الملفات لأحمد قبل الخميس';
+      const model = BrainOutput(title: 't', summary: 's', tasks: [NoteTask(text: 'إرسال ملفات احمد')], tags: [], engine: 'qwen');
+      const spoken = BrainOutput(title: 't', summary: 'x', tasks: [NoteTask(text: 'نرسل الملفات لأحمد قبل الخميس')], tags: [], engine: 'heuristic');
+      expect(mergeWithSpoken(model, spoken, transcript: transcript).tasks, hasLength(1));
     });
 
     test('a title that copies the instruction is dropped for the transcript title', () {
       final out = BrainPrompt.parse('{"title":"3 to 7 words","summary":"ملخص","tasks":[],"tags":[]}', 'm')!;
       expect(out.title, isEmpty);
       const spoken = BrainOutput(title: 'ملاحظات سريعة بعد الاجتماع', summary: 'x', tasks: [], tags: [], engine: 'heuristic');
-      expect(mergeWithSpoken(out, spoken).title, 'ملاحظات سريعة بعد الاجتماع');
+      expect(mergeWithSpoken(out, spoken, transcript: 'ملاحظات سريعة بعد الاجتماع').title, 'ملاحظات سريعة بعد الاجتماع');
       expect(BrainPrompt.parse('{"title":"Budget call with Sarah","summary":"s","tasks":[],"tags":[]}', 'm')!.title, 'Budget call with Sarah');
     });
 
