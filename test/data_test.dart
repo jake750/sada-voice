@@ -78,14 +78,21 @@ void main() {
   group('repository', () {
     test('stores, orders newest first, updates and deletes', () async {
       final repo = await NoteRepository.open(factory: databaseFactoryFfi, path: p.join(tmp.path, 'a.db'));
-      await repo.upsert(sample(id: 'old', at: DateTime(2026, 1, 1)));
-      await repo.upsert(sample(id: 'new', at: DateTime(2026, 6, 1)));
+      await repo.insert(sample(id: 'old', at: DateTime(2026, 1, 1)));
+      await repo.insert(sample(id: 'new', at: DateTime(2026, 6, 1)));
       expect((await repo.all()).map((n) => n.id), ['new', 'old']);
+      // The list leaves out the word timings; the note screen loads them.
+      expect((await repo.list()).first.segments, isEmpty);
+      expect((await repo.list()).first.transcript, isNotEmpty);
 
-      final changed = (await repo.byId('old'))!.copyWith(title: 'Renamed');
-      await repo.upsert(changed);
+      // Inserting an id that exists changes nothing.
+      await repo.insert(sample(id: 'old').copyWith(title: 'Other'));
+      expect((await repo.byId('old'))!.title, 'Budget call');
+      expect(await repo.setTitle('old', 'Renamed'), isTrue);
       expect((await repo.byId('old'))!.title, 'Renamed');
+      expect(await repo.setTitle('missing', 'x'), isFalse);
 
+      final changed = (await repo.byId('old'))!;
       await repo.delete(changed);
       expect(await repo.byId('old'), isNull);
       await repo.close();
@@ -94,13 +101,15 @@ void main() {
     test('recovers notes interrupted mid-pipeline', () async {
       final repo = await NoteRepository.open(factory: databaseFactoryFfi, path: p.join(tmp.path, 'b.db'));
       final audio = File(p.join(tmp.path, 'x.wav'))..writeAsBytesSync([0, 1, 2]);
-      await repo.upsert(sample(id: 'busy', status: NoteStatus.transcribing, audioPath: audio.path));
-      await repo.upsert(sample(id: 'lost', status: NoteStatus.thinking));
-      await repo.upsert(sample(id: 'done'));
+      await repo.insert(sample(id: 'busy', status: NoteStatus.transcribing, audioPath: audio.path));
+      await repo.insert(sample(id: 'lost', status: NoteStatus.thinking));
+      await repo.insert(sample(id: 'done'));
       final recovered = await repo.recoverInterrupted();
-      expect(recovered.map((n) => n.id).toSet(), {'busy', 'lost'});
+      // Only notes that can go on are returned to be queued.
+      expect(recovered.map((n) => n.id).toSet(), {'busy'});
       expect((await repo.byId('busy'))!.status, NoteStatus.queued);
       expect((await repo.byId('lost'))!.status, NoteStatus.failed);
+      expect((await repo.byId('lost'))!.error, NoteErrors.audioMissing);
       expect((await repo.byId('done'))!.status, NoteStatus.ready);
       await repo.close();
     });
@@ -267,7 +276,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final repo = await NoteRepository.open(factory: databaseFactoryFfi, path: p.join(tmp.path, 'backfill.db'));
       final old = sample(id: 'old');
-      await repo.upsert(Note.fromRow({...old.toRow(), 'embedding': null}));
+      await repo.insert(Note.fromRow({...old.toRow(), 'embedding': null}));
       expect((await repo.byId('old'))!.embedding, isNull);
       final container = ProviderContainer(
         overrides: [

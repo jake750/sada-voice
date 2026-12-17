@@ -203,6 +203,24 @@ abstract class AppLocalizations {
   /// **'Couldn’t process this note'**
   String get statusFailed;
 
+  /// No description provided for @failedTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'This note needs more memory than this phone has free. Close other apps and try again.'**
+  String get failedTooLong;
+
+  /// No description provided for @failedAudioMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'The recording file is missing, so this note can’t be transcribed.'**
+  String get failedAudioMissing;
+
+  /// No description provided for @modelCrashHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Summarised with the built-in rules: the summary model needed more memory than this phone has free.'**
+  String get modelCrashHint;
+
   /// No description provided for @untitled.
   ///
   /// In en, this message translates to:

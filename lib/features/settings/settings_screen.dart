@@ -12,6 +12,7 @@ import '../../core/theme/tokens.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../models/model_catalog.dart';
 import '../models/models_screen.dart';
+import '../pipeline/pipeline.dart';
 
 final _storageProvider = FutureProvider.autoDispose<(int, int)>((ref) async {
   ref.watch(notesProvider);
@@ -129,7 +130,10 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                 ),
               );
-              if (ok == true) await ref.read(repositoryProvider).deleteAll();
+              if (ok == true) {
+                ref.read(pipelineProvider.notifier).cancelAll();
+                await ref.read(repositoryProvider).deleteAll();
+              }
             },
           ),
           _Section(l.about),

@@ -70,6 +70,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statusFailed => 'Couldn’t process this note';
 
   @override
+  String get failedTooLong =>
+      'This note needs more memory than this phone has free. Close other apps and try again.';
+
+  @override
+  String get failedAudioMissing =>
+      'The recording file is missing, so this note can’t be transcribed.';
+
+  @override
+  String get modelCrashHint =>
+      'Summarised with the built-in rules: the summary model needed more memory than this phone has free.';
+
+  @override
   String get untitled => 'Untitled note';
 
   @override

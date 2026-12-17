@@ -2,6 +2,21 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 /// Where a note is in the on-device pipeline.
+/// Error codes a note can carry. The note screen explains each one.
+abstract final class NoteErrors {
+  static const transcribe = 'transcribe';
+  static const audioMissing = 'audio-missing';
+  static const noSpeech = 'no-speech';
+
+  /// The app was killed twice while transcribing this note: it needs more
+  /// memory than the phone has.
+  static const tooLong = 'too-long';
+
+  /// The app was killed twice while the summary model ran: summarise with
+  /// the built-in rules instead, without the search model.
+  static const modelCrash = 'model-crash';
+}
+
 enum NoteStatus {
   recording,
   queued,
@@ -90,6 +105,8 @@ class Note {
     this.embedding,
     this.peaks = const [],
     this.updatedAt,
+    this.titleByUser = false,
+    this.attempts = 0,
   });
 
   final String id;
@@ -116,6 +133,13 @@ class Note {
   final List<double> peaks;
   final DateTime? updatedAt;
 
+  /// The user renamed the note: re-summarising keeps their title.
+  final bool titleByUser;
+
+  /// Times the current step was started without finishing. The app being
+  /// killed mid-step (out of memory) leaves this up; see recoverInterrupted.
+  final int attempts;
+
   bool get isRtl => language == 'ar' || _arabic.hasMatch(transcript.isEmpty ? title : transcript);
   int get openTasks => tasks.where((t) => !t.done).length;
   Duration get duration => Duration(milliseconds: durationMs);
@@ -136,7 +160,10 @@ class Note {
     bool clearError = false,
     String? brainEngine,
     Float32List? embedding,
+    bool clearEmbedding = false,
     List<double>? peaks,
+    bool? titleByUser,
+    int? attempts,
   }) =>
       Note(
         id: id,
@@ -153,9 +180,11 @@ class Note {
         status: status ?? this.status,
         error: clearError ? null : (error ?? this.error),
         brainEngine: brainEngine ?? this.brainEngine,
-        embedding: embedding ?? this.embedding,
+        embedding: clearEmbedding ? null : (embedding ?? this.embedding),
         peaks: peaks ?? this.peaks,
         updatedAt: DateTime.now(),
+        titleByUser: titleByUser ?? this.titleByUser,
+        attempts: attempts ?? this.attempts,
       );
 
   Map<String, Object?> toRow() => {
@@ -176,6 +205,8 @@ class Note {
         'brain_engine': brainEngine,
         'embedding': embedding?.buffer.asUint8List(embedding!.offsetInBytes, embedding!.lengthInBytes),
         'peaks_json': jsonEncode(peaks.map((p) => double.parse(p.toStringAsFixed(3))).toList()),
+        'title_by_user': titleByUser ? 1 : 0,
+        'attempts': attempts,
       };
 
   factory Note.fromRow(Map<String, Object?> r) {
@@ -203,6 +234,8 @@ class Note {
       brainEngine: r['brain_engine'] as String?,
       embedding: emb == null || emb.isEmpty ? null : Float32List.view(Uint8List.fromList(emb).buffer),
       peaks: ((jsonDecode((r['peaks_json'] as String?) ?? '[]')) as List).map((e) => (e as num).toDouble()).toList(),
+      titleByUser: (r['title_by_user'] as int? ?? 0) == 1,
+      attempts: r['attempts'] as int? ?? 0,
     );
   }
 }

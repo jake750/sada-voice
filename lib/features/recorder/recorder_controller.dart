@@ -117,7 +117,7 @@ class RecorderController extends Notifier<RecorderState> {
     _startedAt = DateTime.now();
 
     // The note row exists from second one, so a crash never loses a recording.
-    await ref.read(repositoryProvider).upsert(Note(id: id, createdAt: _startedAt!, audioPath: _path!, status: NoteStatus.recording));
+    await ref.read(repositoryProvider).insert(Note(id: id, createdAt: _startedAt!, audioPath: _path!, status: NoteStatus.recording));
 
     if (Platform.isAndroid) {
       await RecordingService.start(title: labels.title, text: '0:00', pauseLabel: labels.pause, stopLabel: labels.stop);
@@ -172,12 +172,8 @@ class RecorderController extends Notifier<RecorderState> {
     final duration = _clock.elapsed;
     await _teardown();
 
-    final repo = ref.read(repositoryProvider);
-    final note = await repo.byId(id);
-    if (note != null) {
-      await repo.upsert(note.copyWith(durationMs: duration.inMilliseconds, peaks: downsample(_history, 48), status: NoteStatus.queued));
-      ref.read(pipelineProvider.notifier).enqueue(id);
-    }
+    final saved = await ref.read(repositoryProvider).finishRecording(id, durationMs: duration.inMilliseconds, peaks: downsample(_history, 48));
+    if (saved) ref.read(pipelineProvider.notifier).enqueue(id);
     state = const RecorderState();
     return id;
   }

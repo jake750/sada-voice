@@ -70,6 +70,18 @@ class AppLocalizationsAr extends AppLocalizations {
   String get statusFailed => 'تعذّرت معالجة هذه الملاحظة';
 
   @override
+  String get failedTooLong =>
+      'تحتاج هذه الملاحظة ذاكرة أكثر مما هو متاح في هذا الهاتف. أغلق التطبيقات الأخرى وحاول مجددًا.';
+
+  @override
+  String get failedAudioMissing =>
+      'ملف التسجيل مفقود، لذا لا يمكن تفريغ هذه الملاحظة.';
+
+  @override
+  String get modelCrashHint =>
+      'لُخّصت بالقواعد المدمجة: احتاج نموذج التلخيص ذاكرة أكثر مما هو متاح في هذا الهاتف.';
+
+  @override
   String get untitled => 'ملاحظة بلا عنوان';
 
   @override

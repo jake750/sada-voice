@@ -61,8 +61,6 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
     super.dispose();
   }
 
-  Future<void> _save(Note n) => ref.read(repositoryProvider).upsert(n);
-
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -182,12 +180,15 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
     if (note.status == NoteStatus.failed) {
       return _InfoCard(
         icon: Icons.error_outline_rounded,
-        text: l.statusFailed,
+        text: switch (note.error) {
+          NoteErrors.tooLong => l.failedTooLong,
+          NoteErrors.audioMissing => l.failedAudioMissing,
+          _ => l.statusFailed,
+        },
         action: l.retry,
         color: p.danger,
-        onAction: () {
-          unawaited(_save(note.copyWith(status: NoteStatus.queued, clearError: true)));
-          ref.read(pipelineProvider.notifier).enqueue(note.id);
+        onAction: () async {
+          if (await ref.read(repositoryProvider).retry(note.id)) ref.read(pipelineProvider.notifier).enqueue(note.id);
         },
       );
     }
@@ -223,7 +224,7 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
     final l = AppLocalizations.of(context);
     final p = context.palette;
     if (note.summary.isEmpty && note.tasks.isEmpty) {
-      if (note.status == NoteStatus.ready && note.error == 'no-speech') {
+      if (note.status == NoteStatus.ready && note.error == NoteErrors.noSpeech) {
         return KeyedSubtree(key: const ValueKey('s-empty'), child: _InfoCard(icon: Icons.hearing_disabled_rounded, text: l.noSpeech));
       }
       return KeyedSubtree(key: const ValueKey('s-status'), child: _statusBlock(note));
@@ -244,8 +245,13 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
           children: [
             Icon(Icons.lock_outline_rounded, size: 13, color: p.textMuted),
             const SizedBox(width: Space.xs + 2),
-            Expanded(child: Text(heuristic ? l.summaryHeuristic : l.summaryBy(engineName), style: context.text.labelSmall)),
-            if (heuristic)
+            Expanded(
+              child: Text(
+                note.error == NoteErrors.modelCrash ? l.modelCrashHint : (heuristic ? l.summaryHeuristic : l.summaryBy(engineName)),
+                style: context.text.labelSmall,
+              ),
+            ),
+            if (heuristic && note.error != NoteErrors.modelCrash)
               TextButton(
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ModelsScreen())),
                 child: Text(l.addModel),
@@ -269,9 +275,8 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
                 dir: dir,
                 onToggle: () {
                   HapticFeedback.selectionClick();
-                  final tasks = [...note.tasks];
-                  tasks[i] = tasks[i].copyWith(done: !tasks[i].done);
-                  unawaited(_save(note.copyWith(tasks: tasks)));
+                  final t = note.tasks[i];
+                  unawaited(ref.read(repositoryProvider).setTaskDone(note.id, i, t.text, !t.done));
                 },
               ),
             ),
@@ -285,7 +290,7 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
     if (note.segments.isEmpty) {
       return KeyedSubtree(
         key: const ValueKey('t-status'),
-        child: note.error == 'no-speech' ? _InfoCard(icon: Icons.hearing_disabled_rounded, text: l.noSpeech) : _statusBlock(note),
+        child: note.error == NoteErrors.noSpeech ? _InfoCard(icon: Icons.hearing_disabled_rounded, text: l.noSpeech) : _statusBlock(note),
       );
     }
     final matches = _finding && _find.text.trim().isNotEmpty
@@ -387,7 +392,10 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
     if (text == null || text.trim() == note.segments[i].text) return;
     final segs = [...note.segments];
     segs[i] = retimeSegment(segs[i], text);
-    await _save(note.copyWith(segments: segs, transcript: joinSegments(segs)));
+    // The search vector is cleared with the old text; index the new one.
+    if (await ref.read(repositoryProvider).setSegments(note.id, segs, joinSegments(segs))) {
+      ref.read(pipelineProvider.notifier).scheduleBackfill();
+    }
   }
 
   Future<void> _rename(Note note) async {
@@ -405,7 +413,9 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
       ),
     );
     c.dispose();
-    if (title != null && title.isNotEmpty) await _save(note.copyWith(title: title));
+    if (title != null && title.isNotEmpty && title != note.title && await ref.read(repositoryProvider).setTitle(note.id, title)) {
+      ref.read(pipelineProvider.notifier).scheduleBackfill();
+    }
   }
 
   Future<void> _copy(Note note) async {
@@ -463,6 +473,7 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
     );
     if (ok != true || !mounted) return;
     Navigator.of(context).pop();
+    ref.read(pipelineProvider.notifier).cancel(note.id);
     await ref.read(repositoryProvider).delete(note);
   }
 }

@@ -13,9 +13,21 @@ class SttResult {
   final List<TranscriptSegment> segments;
 }
 
+/// Thrown by [SpeechToText.transcribe] when its `cancelled` future completes.
+class TranscriptionCancelled implements Exception {
+  const TranscriptionCancelled();
+}
+
 /// Speech to text, behind an interface so tests and previews use fakes.
 abstract interface class SpeechToText {
-  Future<SttResult> transcribe(String wavPath, {String? language, void Function(double progress)? onProgress});
+  /// When [cancelled] completes, the work stops and this throws
+  /// [TranscriptionCancelled] (the note was deleted).
+  Future<SttResult> transcribe(
+    String wavPath, {
+    String? language,
+    Future<void>? cancelled,
+    void Function(double progress)? onProgress,
+  });
 }
 
 class WhisperFiles {
@@ -36,9 +48,13 @@ class SherpaWhisperStt implements SpeechToText {
   final int threads;
 
   @override
-  Future<SttResult> transcribe(String wavPath, {String? language, void Function(double)? onProgress}) async {
+  Future<SttResult> transcribe(String wavPath, {String? language, Future<void>? cancelled, void Function(double)? onProgress}) async {
     final port = ReceivePort();
     final done = Completer<SttResult>();
+    // Killing the isolate (in finally) frees the model's memory at once.
+    unawaited(cancelled?.then((_) {
+      if (!done.isCompleted) done.completeError(const TranscriptionCancelled());
+    }));
     final iso = await Isolate.spawn(
       _run,
       _Job(port.sendPort, files, wavPath, language ?? '', threads),
