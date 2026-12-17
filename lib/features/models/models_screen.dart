@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
+import '../../core/device.dart';
 import '../../core/format.dart';
 import '../../core/theme/motion.dart';
 import '../../core/theme/tokens.dart';
@@ -70,6 +71,8 @@ class ModelCard extends ConsumerWidget {
     final st = ref.watch(modelManagerProvider.select((m) => m[spec.id])) ?? const ModelState(ModelPhase.absent);
     final settings = ref.watch(settingsProvider);
     final selectable = spec.kind != ModelKind.search;
+    final ram = ref.watch(deviceRamProvider).value;
+    final tooBig = tooBigForPhone(spec.ramGb, ram);
     final inUse = switch (spec.kind) {
       ModelKind.speech => settings.speechModelId == spec.id,
       ModelKind.brain => settings.brainModelId == spec.id,
@@ -98,7 +101,7 @@ class ModelCard extends ConsumerWidget {
                     Text(spec.name, style: context.text.titleMedium),
                     if (st.installed && inUse && selectable)
                       _Badge(text: l.inUse, color: p.success)
-                    else if (spec.recommended && !st.installed)
+                    else if (spec.recommended && !st.installed && !tooBig)
                       _Badge(text: l.recommended, color: p.textSecondary),
                   ],
                 ),
@@ -112,6 +115,15 @@ class ModelCard extends ConsumerWidget {
             Text(modelDescription(l, spec.id), style: context.text.bodyMedium),
             const SizedBox(height: Space.xs),
             Text('${l.ramNeeded(spec.ramGb)} · ${spec.license}', style: context.text.labelSmall),
+          ],
+          // Offered, but not hidden: the user decides. If it does run out
+          // of memory, the note falls back to the built-in summary.
+          if (tooBig && !st.installed) ...[
+            const SizedBox(height: Space.sm),
+            Text(
+              l.tooBigForPhone((ram! / (1 << 30)).toStringAsFixed(1)),
+              style: context.text.bodySmall?.copyWith(color: p.danger),
+            ),
           ],
           const SizedBox(height: Space.md),
           ModelDownloadRow(spec: spec),
@@ -240,6 +252,7 @@ class _Actions extends StatelessWidget {
           'network' => l.errNetwork,
           'checksum' => l.errChecksum,
           'storage' => l.errStorage,
+          'space' => l.errSpace,
           _ => null,
         };
         final partial = st.received > 0;

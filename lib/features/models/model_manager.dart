@@ -108,8 +108,10 @@ class ModelManager extends Notifier<Map<String, ModelState>> {
           if (cancel.isCancelled) rethrow;
         }
       }
+      // enginesProvider follows the installed set on its own.
       _set(id, ModelState(ModelPhase.installed, received: spec.bytes, total: spec.bytes));
-      ref.invalidate(enginesProvider);
+    } on NotEnoughSpace {
+      _set(id, ModelState(ModelPhase.failed, received: await _store.bytesOnDisk(spec), total: spec.bytes, error: 'space'));
     } on DioException catch (e) {
       final onDisk = await _store.bytesOnDisk(spec);
       if (CancelToken.isCancel(e)) {
@@ -141,7 +143,6 @@ class ModelManager extends Notifier<Map<String, ModelState>> {
     };
     await _store.remove(spec, keep: keep);
     _set(id, ModelState(ModelPhase.absent, total: spec.bytes));
-    ref.invalidate(enginesProvider);
   }
 
   void _set(String id, ModelState s) => state = {...state, id: s};

@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/device.dart';
 import 'model_catalog.dart';
 
 class DownloadProgress {
@@ -23,14 +24,29 @@ class ChecksumMismatch implements Exception {
   String toString() => 'Checksum mismatch for $file';
 }
 
+/// The phone doesn't have room for the rest of the download.
+class NotEnoughSpace implements Exception {
+  NotEnoughSpace(this.needed, this.free);
+  final int needed;
+  final int free;
+  @override
+  String toString() => 'Need $needed bytes, $free free';
+}
+
 /// Downloads model files with resume (HTTP Range on `.part` files), verifies
 /// SHA-256 off the UI isolate, and only then moves them into place.
 ///
 /// A `<file>.sha256` sidecar records a verified hash so we never re-hash a
-/// 1 GB file on every launch.
+/// 1 GB file on every launch. A file several models share (the VAD) is
+/// downloaded once even when two of those models download at the same time.
 class ModelStore {
-  ModelStore(this.dir, {Dio? dio, this.stallTimeout = const Duration(seconds: 30)})
-      : _dio = dio ?? Dio(BaseOptions(followRedirects: true, maxRedirects: 8, connectTimeout: const Duration(seconds: 20)));
+  ModelStore(
+    this.dir, {
+    Dio? dio,
+    this.stallTimeout = const Duration(seconds: 30),
+    Future<int?> Function(String path)? freeSpace,
+  })  : _dio = dio ?? Dio(BaseOptions(followRedirects: true, maxRedirects: 8, connectTimeout: const Duration(seconds: 20))),
+        _freeSpace = freeSpace ?? DeviceInfo.freeBytes;
 
   /// A connection that sends nothing for this long is dropped, so a silent
   /// network can't freeze a download; the caller resumes from the `.part`.
@@ -38,6 +54,10 @@ class ModelStore {
 
   final Directory dir;
   final Dio _dio;
+  final Future<int?> Function(String path) _freeSpace;
+
+  /// Files being downloaded right now, by name.
+  final _inFlight = <String, Future<void>>{};
 
   String pathOf(ModelFile f) => p.join(dir.path, f.name);
 
@@ -55,9 +75,7 @@ class ModelStore {
     return true;
   }
 
-  /// Bytes already on disk for [spec] (finished files + partial downloads).
   /// A download was started and not finished (a `.part` file is left).
-  /// Complete files shared with another model don't count.
   Future<bool> hasPartial(ModelSpec spec) async {
     for (final f in spec.files) {
       if (await File('${pathOf(f)}.part').exists()) return true;
@@ -65,6 +83,7 @@ class ModelStore {
     return false;
   }
 
+  /// Bytes already on disk for [spec] (finished files + partial downloads).
   Future<int> bytesOnDisk(ModelSpec spec) async {
     var n = 0;
     for (final f in spec.files) {
@@ -85,27 +104,67 @@ class ModelStore {
   }) async {
     await dir.create(recursive: true);
     final total = spec.bytes;
+
+    // Check for room before writing anything, with 10 % to spare: a phone
+    // that fills up mid-download fails in worse places than this one.
+    final missing = total - await bytesOnDisk(spec);
+    final free = await _freeSpace(dir.path);
+    if (free != null && free < missing * 1.1) throw NotEnoughSpace((missing * 1.1).round(), free);
+
     var doneBefore = 0;
     for (final f in spec.files) {
-      if (await isFileReady(f)) {
-        doneBefore += f.bytes;
-        continue;
+      // Another model may be fetching this same file: wait for it, then
+      // take it over if it stopped short (it was paused or failed).
+      for (var other = _inFlight[f.name]; other != null; other = _inFlight[f.name]) {
+        try {
+          await other;
+        } catch (_) {}
       }
-      await _downloadFile(f, cancel, (got) => onProgress(DownloadProgress(doneBefore + got, total)));
-      onProgress(DownloadProgress(doneBefore + f.bytes, total, verifying: true));
-      final hash = await sha256OfFile('${pathOf(f)}.part');
-      if (hash != f.sha256) {
-        await File('${pathOf(f)}.part').delete();
-        throw ChecksumMismatch(f.name);
+      // No await between the check above and claiming the file here.
+      final job = _ensure(f, cancel, doneBefore, total, onProgress);
+      _inFlight[f.name] = job;
+      try {
+        await job;
+      } finally {
+        if (identical(_inFlight[f.name], job)) _inFlight.remove(f.name);
       }
-      await File('${pathOf(f)}.part').rename(pathOf(f));
-      await File('${pathOf(f)}.sha256').writeAsString(hash);
       doneBefore += f.bytes;
     }
     onProgress(DownloadProgress(total, total));
   }
 
-  Future<void> _downloadFile(ModelFile f, CancelToken? cancel, void Function(int) onBytes) async {
+  Future<void> _ensure(ModelFile f, CancelToken? cancel, int doneBefore, int total, void Function(DownloadProgress) onProgress) async {
+    if (await isFileReady(f)) return;
+    await _fetch(f, cancel, doneBefore, total, onProgress);
+  }
+
+  /// Downloads and verifies one file, from its URL and then its mirrors: a
+  /// mirror is tried when a source answers with an error (gone, refused,
+  /// down) or sends bytes that don't match the hash.
+  Future<void> _fetch(ModelFile f, CancelToken? cancel, int doneBefore, int total, void Function(DownloadProgress) onProgress) async {
+    final part = File('${pathOf(f)}.part');
+    final sources = [f.url, ...f.mirrors];
+    for (var i = 0; i < sources.length; i++) {
+      final last = i == sources.length - 1;
+      try {
+        await _downloadFile(f, sources[i], cancel, (got) => onProgress(DownloadProgress(doneBefore + got, total)));
+      } on DioException catch (e) {
+        if (e.type != DioExceptionType.badResponse || last) rethrow;
+        continue;
+      }
+      onProgress(DownloadProgress(doneBefore + f.bytes, total, verifying: true));
+      final hash = await sha256OfFile(part.path);
+      if (hash == f.sha256) {
+        await part.rename(pathOf(f));
+        await File('${pathOf(f)}.sha256').writeAsString(hash);
+        return;
+      }
+      await part.delete();
+      if (last) throw ChecksumMismatch(f.name);
+    }
+  }
+
+  Future<void> _downloadFile(ModelFile f, String url, CancelToken? cancel, void Function(int) onBytes) async {
     final part = File('${pathOf(f)}.part');
     var have = await part.exists() ? await part.length() : 0;
     if (have > f.bytes) {
@@ -114,20 +173,15 @@ class ModelStore {
     }
     if (have == f.bytes) return;
 
-    final Response<ResponseBody> res;
-    try {
-      res = await _dio.get<ResponseBody>(
-        f.url,
-        cancelToken: cancel,
-        options: Options(
-          responseType: ResponseType.stream,
-          headers: {if (have > 0) HttpHeaders.rangeHeader: 'bytes=$have-'},
-          validateStatus: (s) => s != null && (s == 200 || s == 206 || s == 416),
-        ),
-      );
-    } on DioException {
-      rethrow;
-    }
+    final res = await _dio.get<ResponseBody>(
+      url,
+      cancelToken: cancel,
+      options: Options(
+        responseType: ResponseType.stream,
+        headers: {if (have > 0) HttpHeaders.rangeHeader: 'bytes=$have-'},
+        validateStatus: (s) => s != null && (s == 200 || s == 206 || s == 416),
+      ),
+    );
 
     if (res.statusCode == 416) return; // Already complete; the hash decides.
     if (res.statusCode == 200 && have > 0) {

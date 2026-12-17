@@ -203,6 +203,18 @@ abstract class AppLocalizations {
   /// **'Couldn’t process this note'**
   String get statusFailed;
 
+  /// No description provided for @errSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough free storage for this model'**
+  String get errSpace;
+
+  /// No description provided for @tooBigForPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone has {gb} GB of memory: this model may close the app while it works'**
+  String tooBigForPhone(String gb);
+
   /// No description provided for @pausedInterrupted.
   ///
   /// In en, this message translates to:

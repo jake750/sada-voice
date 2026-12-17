@@ -70,6 +70,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get statusFailed => 'تعذّرت معالجة هذه الملاحظة';
 
   @override
+  String get errSpace => 'لا توجد مساحة تخزين كافية لهذا النموذج';
+
+  @override
+  String tooBigForPhone(String gb) {
+    return 'ذاكرة هذا الهاتف $gb غيغابايت: قد يُغلق هذا النموذج التطبيق أثناء عمله';
+  }
+
+  @override
   String get pausedInterrupted => 'توقّف بسبب مكالمة أو تغيّر الميكروفون';
 
   @override

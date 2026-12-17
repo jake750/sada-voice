@@ -70,6 +70,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statusFailed => 'Couldn’t process this note';
 
   @override
+  String get errSpace => 'Not enough free storage for this model';
+
+  @override
+  String tooBigForPhone(String gb) {
+    return 'This phone has $gb GB of memory: this model may close the app while it works';
+  }
+
+  @override
   String get pausedInterrupted => 'Paused by a call or a mic change';
 
   @override

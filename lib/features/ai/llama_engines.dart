@@ -3,44 +3,75 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:llamadart/llamadart.dart';
 
 import 'embedder.dart';
 import 'note_brain.dart';
 
-/// Loads a GGUF model on first use and frees it after [idle], so a 500 MB
-/// model is not held in RAM while the user is just browsing notes.
-class _LazyEngine {
-  _LazyEngine(this.path, this.params);
+/// Loads a model on first use and frees it after [idle], so a 500 MB model
+/// is not held in RAM while the user is just browsing notes.
+///
+/// Freeing waits for the calls running on it: [dispose] during a summary
+/// used to free the model under llama.cpp's feet. A failed load is not
+/// remembered, so the next call tries again.
+@visibleForTesting
+class LazyModel<E extends Object> {
+  LazyModel(this._load, this._free, {this.idle = const Duration(seconds: 90)});
 
-  final String path;
-  final ModelParams params;
-  static const idle = Duration(seconds: 90);
-  LlamaEngine? _engine;
-  Future<LlamaEngine>? _loading;
+  final Future<E> Function() _load;
+  final Future<void> Function(E) _free;
+  final Duration idle;
+  E? _engine;
+  Future<E>? _loading;
   Timer? _timer;
+  int _active = 0;
+  bool _closed = false;
 
-  Future<T> use<T>(Future<T> Function(LlamaEngine e) body) async {
+  bool get loaded => _engine != null;
+
+  Future<T> use<T>(Future<T> Function(E e) body) async {
+    if (_closed) throw StateError('model closed');
     _timer?.cancel();
-    final e = await (_loading ??= LlamaEngine.load(LlamaModel(ModelSource.path(path)), params: params).then((e) {
-      _engine = e;
-      return e;
-    }));
+    _active++;
     try {
+      final e = await (_loading ??= _load().then((e) => _engine = e, onError: (Object err, StackTrace st) {
+        _loading = null;
+        Error.throwWithStackTrace(err, st);
+      }));
       return await body(e);
     } finally {
-      _timer = Timer(idle, dispose);
+      _active--;
+      if (_active == 0) {
+        if (_closed) {
+          unawaited(_release());
+        } else {
+          _timer = Timer(idle, _release);
+        }
+      }
     }
   }
 
+  /// Frees the model now, or once the calls using it return.
   Future<void> dispose() async {
+    _closed = true;
+    _timer?.cancel();
+    if (_active == 0) await _release();
+  }
+
+  Future<void> _release() async {
     _timer?.cancel();
     final e = _engine;
     _engine = null;
     _loading = null;
-    await e?.dispose();
+    if (e != null) await _free(e);
   }
 }
+
+LazyModel<LlamaEngine> _lazyEngine(String path, ModelParams params) => LazyModel(
+      () => LlamaEngine.load(LlamaModel(ModelSource.path(path)), params: params),
+      (e) => e.dispose(),
+    );
 
 int _threads() => math.max(2, math.min(4, Platform.numberOfProcessors - 2));
 
@@ -48,13 +79,13 @@ int _threads() => math.max(2, math.min(4, Platform.numberOfProcessors - 2));
 /// constrained output. Falls back to [HeuristicBrain] if the reply is unusable.
 class LlamaBrain implements NoteBrain {
   LlamaBrain({required this.modelId, required String path})
-      : _engine = _LazyEngine(
+      : _engine = _lazyEngine(
           path,
           ModelParams(contextSize: 4096, gpuLayers: 0, numberOfThreads: _threads(), numberOfThreadsBatch: _threads()),
         );
 
   final String modelId;
-  final _LazyEngine _engine;
+  final LazyModel<LlamaEngine> _engine;
 
   @override
   String get id => modelId;
@@ -86,7 +117,7 @@ class LlamaBrain implements NoteBrain {
 /// EmbeddingGemma 2 through llama.cpp, 256-d Matryoshka vectors.
 class LlamaEmbedder implements Embedder {
   LlamaEmbedder({required String path})
-      : _engine = _LazyEngine(
+      : _engine = _lazyEngine(
           path,
           LlamaCppModelParams(
             contextSize: 1024,
@@ -98,7 +129,7 @@ class LlamaEmbedder implements Embedder {
           ),
         );
 
-  final _LazyEngine _engine;
+  final LazyModel<LlamaEngine> _engine;
   static const dims = 256;
 
   // Roughly 900 tokens; EmbeddingGemma's context here is 1024.

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/device.dart';
 import '../data/note_repository.dart';
 import '../domain/note.dart';
 import '../features/ai/embedder.dart';
@@ -27,8 +28,28 @@ final modelStoreProvider = Provider<ModelStore>((ref) => ModelStore(Directory(p.
 
 final modelManagerProvider = NotifierProvider<ModelManager, Map<String, ModelState>>(ModelManager.new);
 
-/// The engines the pipeline uses right now, rebuilt when settings or the set
-/// of installed models change (not on every progress tick).
+/// Total RAM in bytes, or null when unknown.
+final deviceRamProvider = FutureProvider<int?>((ref) => DeviceInfo.totalRam());
+
+/// One loaded summary model per id. It is freed when the engines stop using
+/// it (another model was picked or it was deleted), after the call running
+/// on it returns.
+final llamaBrainProvider = Provider.autoDispose.family<LlamaBrain, String>((ref, id) {
+  final b = LlamaBrain(modelId: id, path: ref.watch(modelStoreProvider).pathOf(modelById(id).files.first));
+  ref.onDispose(b.dispose);
+  return b;
+});
+
+final llamaEmbedderProvider = Provider.autoDispose<LlamaEmbedder>((ref) {
+  final e = LlamaEmbedder(path: ref.watch(modelStoreProvider).pathOf(modelById('embeddinggemma-2').files.first));
+  ref.onDispose(e.dispose);
+  return e;
+});
+
+/// The engines the pipeline uses right now, rebuilt only when the chosen
+/// models or the set of installed ones change: not on a progress tick, and
+/// not on a theme or language change (that used to free the summary model
+/// while a note was using it).
 class Engines {
   const Engines({this.speech, this.speechModelId, required this.brain, this.embedder});
   final SpeechToText? speech;
@@ -38,7 +59,8 @@ class Engines {
 }
 
 final enginesProvider = Provider<Engines>((ref) {
-  final s = ref.watch(settingsProvider);
+  final (speechModelId, brainModelId, smartSearch) =
+      ref.watch(settingsProvider.select((s) => (s.speechModelId, s.brainModelId, s.smartSearch)));
   final installed = ref.watch(
     modelManagerProvider.select((m) => m.entries.where((e) => e.value.installed).map((e) => e.key).toSet().join(',')),
   );
@@ -48,7 +70,7 @@ final enginesProvider = Provider<Engines>((ref) {
   SpeechToText? speech;
   String? speechId;
   // Prefer the chosen model, fall back to any installed speech model.
-  for (final id in [s.speechModelId, ...modelsOf(ModelKind.speech).map((m) => m.id)]) {
+  for (final id in [speechModelId, ...modelsOf(ModelKind.speech).map((m) => m.id)]) {
     if (has(id)) {
       final f = modelById(id).files;
       speech = SherpaWhisperStt(
@@ -64,19 +86,8 @@ final enginesProvider = Provider<Engines>((ref) {
     }
   }
 
-  NoteBrain brain = const HeuristicBrain();
-  if (s.brainModelId != 'off' && has(s.brainModelId)) {
-    final b = LlamaBrain(modelId: s.brainModelId, path: store.pathOf(modelById(s.brainModelId).files.first));
-    ref.onDispose(b.dispose);
-    brain = b;
-  }
-
-  Embedder? embedder;
-  if (s.smartSearch && has('embeddinggemma-2')) {
-    final e = LlamaEmbedder(path: store.pathOf(modelById('embeddinggemma-2').files.first));
-    ref.onDispose(e.dispose);
-    embedder = e;
-  }
+  final NoteBrain brain = brainModelId != 'off' && has(brainModelId) ? ref.watch(llamaBrainProvider(brainModelId)) : const HeuristicBrain();
+  final Embedder? embedder = smartSearch && has('embeddinggemma-2') ? ref.watch(llamaEmbedderProvider) : null;
   return Engines(speech: speech, speechModelId: speechId, brain: brain, embedder: embedder);
 });
 
