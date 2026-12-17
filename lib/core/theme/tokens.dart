@@ -48,13 +48,13 @@ class SadaPalette extends ThemeExtension<SadaPalette> {
     hairline: Color(0x141B1A17),
     textPrimary: Color(0xFF1B1A17),
     textSecondary: Color(0xFF5C5850),
-    textMuted: Color(0xFF8E897F),
+    textMuted: Color(0xFF6E6A61), // 4.5:1 on raised, the lightest surface it sits on
     accent: Color(0xFFE0532F),
     accentInk: Color(0xFFB23E1F),
     onAccent: Color(0xFFFFFFFF),
     accentSoft: Color(0x1FE0532F),
-    success: Color(0xFF3F8F5A),
-    danger: Color(0xFFC2412D),
+    success: Color(0xFF35784C),
+    danger: Color(0xFFBC3F2C),
     marker: Color(0x40F2A65A),
   );
 
@@ -65,7 +65,7 @@ class SadaPalette extends ThemeExtension<SadaPalette> {
     hairline: Color(0x17EDEBE6),
     textPrimary: Color(0xFFEDEBE6),
     textSecondary: Color(0xFFA8A39A),
-    textMuted: Color(0xFF77726A),
+    textMuted: Color(0xFF8E8980),
     accent: Color(0xFFEE6440),
     accentInk: Color(0xFFF28766),
     onAccent: Color(0xFF1B0F0B),
