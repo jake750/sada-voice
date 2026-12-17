@@ -318,7 +318,7 @@ void main() {
 
   group('providers', () {
     test('the list leaves out word timings; the note screen gets them and follows edits', () async {
-      final c = await containerWith(Engines(brain: const HeuristicBrain()));
+      final c = await containerWith(const Engines(brain: HeuristicBrain()));
       final segs = [TranscriptSegment(startMs: 0, endMs: 1000, text: 'hello there', words: spreadWords('hello there', 0, 1000))];
       await repo.insert(Note.fromRow({...recorded('n', audio.path, status: NoteStatus.ready).copyWith(segments: segs, transcript: 'hello there').toRow()}));
       final list = await c.read(notesProvider.future);

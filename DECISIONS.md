@@ -64,7 +64,8 @@ sees an untagged version, builds a release APK (universal + arm64-only) signed f
 APK would still carry sherpa-onnx's 32-bit libraries). `check.yml` runs analyze + tests on every push. The release keystore lives outside the repo
 (`~/.android/sada-release.keystore`, path and passwords in the git-ignored `android/key.properties`);
 `scripts/setup-signing.ps1` uploads it to GitHub secrets and is run by the owner, never by an agent.
-Without `key.properties` a release build falls back to the debug key so `flutter run --release` still works.
+Without `key.properties` a release build falls back to the debug key so `flutter run --release` still works;
+in CI that fallback is an error.
 Only arm64-v8a and x86_64 are built: llama.cpp ships no 32-bit builds, and x86_64 keeps emulators working.
 
 ## Lessons from the emulator run (2026-12-17)
@@ -72,9 +73,10 @@ Only arm64-v8a and x86_64 are built: llama.cpp ships no 32-bit builds, and x86_6
   windows) before Whisper runs, and output without a single letter is dropped.
 - **Stalled downloads:** a download stream can go quiet forever with no error. The stream times out after 30 s of
   silence and retries three times, each time resuming from the `.part` file.
-- **Spoken tasks win:** Qwen3.5 0.8B wrote good titles and summaries but dropped one of three English tasks and
-  invented one in Arabic. Tasks quoted from the transcript (cue phrases) are kept when any are found; the model's
-  tasks are used only when none are. Title, summary and tags still come from the model.
+- **Spoken tasks first:** Qwen3.5 0.8B wrote good titles and summaries but dropped one of three English tasks and
+  invented one in Arabic. Tasks quoted from the transcript (cue phrases) come first; the model's tasks are added
+  only when they are new and grounded in the transcript (see Review fixes). Title, summary and tags come from the
+  model.
 - **Copied instructions:** the same model titled an Arabic note "3 to 7 words", copied from the prompt. The prompt
   now has no literal to copy, such titles are dropped, and the transcript's title is used instead.
 - **Widget taps stacked routes:** Flutter's own deep linking pushed a route for the widget's `sada://record`
@@ -88,3 +90,42 @@ Only arm64-v8a and x86_64 are built: llama.cpp ships no 32-bit builds, and x86_6
   let "money" match a note about a website hand-over. Meaning-only hits must also be within 0.08 of the best one.
 - **Arabic text:** Whisper rarely punctuates Arabic, so long runs are split before cue phrases (يجب، لا تنس، خاصني…).
   Latin tags and sizes are wrapped in bidi isolates, dates use 0-9 like durations, and playback controls stay LTR.
+
+## Review fixes (2026-12-17)
+- **Killed mid-recording:** the WAV header is written only on stop, so a kill left a file players and Whisper reject.
+  At launch a note still marked recording gets its header rebuilt from the file length and is queued; a file with
+  no audio is marked "audio missing".
+- **Crash loops:** each processing step counts an attempt before it starts and clears it when it ends. A note that
+  took the app down twice is retried once with the rule-based brain (marked "the summary model crashed on this
+  note"), and after that left as failed with "too long for this phone" instead of crashing at every launch. Models
+  bigger than the phone's RAM say so and lose the Recommended badge.
+- **Column updates:** the pipeline and the note screen used to save whole notes, so a rename or a ticked task during
+  processing was overwritten, and a note deleted while processing came back. Every write is now a column update in a
+  transaction that reads the row first and does nothing if the row is gone; deleting cancels the note's job.
+  A user's title and ticks survive a re-summary, and any edit clears the search vector so it is rebuilt.
+- **Calls:** the recorder pauses on an interruption (a call, another app taking the mic) and says why; the user
+  resumes. Done in the notification closes the record screen; back while live saves; back during start waits.
+- **Engines:** they follow only the chosen models (a theme change used to rebuild them), each model is keyed by id,
+  and a model is freed only after the call running on it returns.
+- **Downloads:** Hugging Face links are pinned to commits; the VAD has two pinned mirrors with the same hash. A
+  download needs the free space plus 10 %, and two downloads of the same file share one transfer.
+- **Task cues:** Arabic cues must be whole words (كلم matched inside الكلمة), English "I'll / let's" count only
+  before an action verb, and "to do" is gone. Spoken tasks come first; the model's tasks are added when they are
+  new and most of their words were said, instead of being dropped whenever one cue was found.
+- **Long notes:** Sada's own WAVs are read a few seconds at a time instead of whole (an hour was ~230 MB of floats),
+  the language Whisper detects first is pinned for the rest of the note, and "Transcribe again in Arabic / English"
+  pins it by hand.
+- **Background work:** processing and model downloads run in the foreground service (data-sync type, wake lock),
+  so Android doesn't kill them halfway when the user switches away. Recording swaps it for the microphone type.
+- **Widget launches:** `sada://record` must carry a key the widget stores in its own data, so another app can't open
+  the recorder through the link; it also does nothing before onboarding is done.
+- **List weight:** the list query leaves out word timings; the note screen loads its note by id. Search text is
+  normalised once per loaded note, not per keystroke. The record screen rebuilds only the clock, orb and waveform.
+- **Contrast:** muted text, success and danger reach 4.5:1 on every surface in both themes (a test checks it).
+- **Release safety:** the release workflow runs analyze and the tests before building, and in CI a build without
+  the release key fails instead of being signed with the debug key.
+- **Not done, on purpose:** Opus/AAC recording (Whisper needs 16 kHz PCM; decoding would add a codec for a few MB
+  per hour), removing `libmtmd.so` (llamadart's own library links against it), importing audio shared from other
+  apps and a backup file (both need audio decoding and a file format; left as follow-ups), FTS5 (the list is
+  small enough that normalised text in memory is fast), and an on-device integration test (the emulator check is
+  manual).

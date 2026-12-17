@@ -84,7 +84,7 @@ class HeuristicBrain implements NoteBrain {
   static const _actionVerbs = 'call|email|text|buy|send|book|pay|finish|submit|schedule|ask|check|order|pick up|reply|write|fix|prepare|bring|get';
   static final _taskCues = RegExp(
     r"\b(?:i need to|i have to|i've got to|i must|i should|we need to|we should|remember to|don't forget to|dont forget to|remind me to|todo|make sure to)\b"
-    r"|\b(?:i'll|i will|let's|let us|we'll|we will) (?:" + _actionVerbs + r')\b'
+    "|\\b(?:i'll|i will|let's|let us|we'll|we will) (?:$_actionVerbs)\\b"
     r'|(?<![\p{L}\p{M}])[وف]?(?:لازم|لازمني|خاصني|خصني|يلزمني|يجب|ينبغي|ما تنساش|ماتنساش|متنساش|تذكر|تفكر|نتفكر|هنعمل|حنعمل|اتصل|نتصل|كلم|نكلم|اشتري|نشري|نبعث|ابعث|ادفع|نخلص|احجز|نحجز|سجل|نسجل)(?![\p{L}\p{M}])'
     r'|(?<![\p{L}\p{M}])[وف]?(?:لا تنس\p{L}*|باش ن\p{L}|بش ن\p{L}|عايز ا\p{L}|عاوز ا\p{L}|محتاج ا\p{L})',
     caseSensitive: false,
