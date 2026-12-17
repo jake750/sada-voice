@@ -69,6 +69,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
           _ChoiceTile<String>(
             title: l.kindBrain,
+            subtitle: s.brainModelId != 'off' && !brainInstalled.contains(s.brainModelId) ? l.brainNotDownloaded : null,
             value: s.brainModelId,
             options: {
               'off': l.brainOff,

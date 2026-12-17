@@ -223,7 +223,7 @@ class _Actions extends StatelessWidget {
                   child: Text(
                     st.phase == ModelPhase.verifying
                         ? l.verifying
-                        : '${formatBytes(st.received)} / ${formatBytes(st.total)}${eta != null ? ' · ${l.timeLeft(formatEta(eta))}' : ''}',
+                        : '${ltr('${formatBytes(st.received)} / ${formatBytes(st.total)}')}${eta != null ? ' · ${l.timeLeft(formatEta(eta))}' : ''}',
                     style: context.text.labelMedium?.merge(monoFigures).copyWith(fontFamily: 'Plex'),
                   ),
                 ),
@@ -260,7 +260,7 @@ class _Actions extends StatelessWidget {
             Row(
               children: [
                 if (partial)
-                  Text('${formatBytes(st.received)} / ${formatBytes(st.total)}', style: context.text.labelMedium)
+                  Text(ltr('${formatBytes(st.received)} / ${formatBytes(st.total)}'), style: context.text.labelMedium)
                 else
                   const SizedBox.shrink(),
                 const Spacer(),

@@ -16,7 +16,9 @@ function Set-Secret([string]$name, [string]$value) {
   $tmp = New-TemporaryFile
   try {
     [IO.File]::WriteAllText($tmp, $value)
-    Get-Content $tmp -Raw | gh secret set $name -R $repo
+    # stdin straight from the file: exact bytes, nothing on the command line
+    cmd /c "gh secret set $name -R $repo < `"$tmp`""
+    if ($LASTEXITCODE -ne 0) { throw "gh secret set $name failed" }
   } finally { Remove-Item $tmp -Force }
 }
 
@@ -25,4 +27,4 @@ Set-Secret 'ANDROID_KEYSTORE_PASSWORD' $p.storePassword
 Set-Secret 'ANDROID_KEY_PASSWORD' $p.keyPassword
 if ($p.keyAlias -and $p.keyAlias -ne 'release') { gh variable set ANDROID_KEY_ALIAS -R $repo --body $p.keyAlias }
 gh secret list -R $repo
-Write-Host "Done. Keep a backup of $ks: every future APK must be signed with it." -ForegroundColor Green
+Write-Host "Done. Keep a backup of ${ks}: every future APK must be signed with it." -ForegroundColor Green

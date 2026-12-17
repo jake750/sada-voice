@@ -157,7 +157,12 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
               ],
             ),
           ),
-          if (_audio != null) _PlayerBar(audio: _audio!, note: note, find: _finding ? _find.text : ''),
+          // Playback runs left to right in every language (media controls aren't mirrored).
+          if (_audio != null)
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: _PlayerBar(audio: _audio!, note: note, find: _finding ? _find.text : ''),
+            ),
         ],
       ),
     );
@@ -472,7 +477,7 @@ class _Tag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: Space.sm + 2, vertical: Space.xs),
       decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(Radii.control)),
-      child: Text('#$text', style: context.text.labelMedium),
+      child: Text(hashTag(text), style: context.text.labelMedium),
     );
   }
 }

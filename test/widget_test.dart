@@ -146,8 +146,12 @@ void main() {
     expect(find.text('Whisper Base'), findsOneWidget);
     expect(find.text('Ready'), findsOneWidget);
     expect(find.text('In use'), findsOneWidget);
-    await tester.scrollUntilVisible(find.textContaining('100 MB / 508 MB'), 200);
-    expect(find.textContaining('100 MB / 508 MB'), findsOneWidget);
+    // Sizes carry bidi isolates; compare the visible characters only.
+    final progress = find.byWidgetPredicate(
+      (w) => w is Text && (w.data ?? '').replaceAll(RegExp('[\u2066-\u2069]'), '').contains('100 MB / 508 MB'),
+    );
+    await tester.scrollUntilVisible(progress, 200);
+    expect(progress, findsOneWidget);
     await tester.scrollUntilVisible(find.text('EmbeddingGemma 2'), 200);
     expect(find.text('EmbeddingGemma 2'), findsOneWidget);
   });

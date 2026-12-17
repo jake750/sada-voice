@@ -355,6 +355,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get brainOff => 'Quick summaries only';
 
   @override
+  String get brainNotDownloaded =>
+      'Not downloaded yet: quick summaries until it is.';
+
+  @override
   String get privacyTitle => 'Privacy';
 
   @override

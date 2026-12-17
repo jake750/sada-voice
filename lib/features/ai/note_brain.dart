@@ -138,11 +138,23 @@ class HeuristicBrain implements NoteBrain {
   }
 
   static String _titleFrom(String s) {
-    final words = s.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).take(7).toList();
+    final all = s.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    // A short first sentence is the title as is; a long one is cut near 7 words.
+    final words = all.take(all.length <= 9 ? 9 : 7).toList();
+    final cut = all.length > words.length;
+    // A cut title shouldn't end on a word that only leads into the next one.
+    while (cut && words.length > 3 && _titleFiller.contains(words.last.toLowerCase())) {
+      words.removeLast();
+    }
     var t = words.join(' ').replaceAll(RegExp(r'[.،,؛;:!?؟]+$'), '');
-    if (words.length == 7) t = '$t…';
+    if (cut) t = '$t…';
     return t;
   }
+
+  static const _titleFiller = {
+    'a', 'an', 'the', 'and', 'or', 'with', 'to', 'of', 'for', 'in', 'on', 'at', 'from', 'about', 'by', 'that',
+    'و', 'مع', 'في', 'من', 'على', 'إلى', 'الى', 'عن', 'أن', 'ان', 'اللي', 'التي', 'الذي',
+  };
 }
 
 /// Prompt + parsing for the LLM brain, kept free of the native engine so it

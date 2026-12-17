@@ -85,6 +85,12 @@ void main() {
         'Book the meeting room for Tuesday morning and ask Omar to send the supplier quotes before the weekend',
       ]);
       expect(out.tasks.first.due, 'by Friday');
+      expect(out.title, 'Quick notes from the budget call with Sarah');
+    });
+
+    test('a long first sentence is cut without a dangling filler word', () async {
+      final out = await brain.think('Notes from the long planning session with the whole design team about the launch.');
+      expect(out.title, 'Notes from the long planning session…');
     });
 
     test('a bare verb is a task only at the start of a sentence', () async {

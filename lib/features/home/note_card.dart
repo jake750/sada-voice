@@ -167,7 +167,7 @@ class _Footer extends ConsumerWidget {
       }
       for (final t in note.tags.take(2)) {
         if (items.isNotEmpty) items.add(const SizedBox(width: Space.md));
-        items.add(Text('#$t', style: context.text.labelMedium?.copyWith(color: p.textMuted)));
+        items.add(Text(hashTag(t), style: context.text.labelMedium?.copyWith(color: p.textMuted)));
       }
     }
     if (items.isEmpty) return const SizedBox.shrink();

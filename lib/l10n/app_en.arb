@@ -110,6 +110,7 @@
   "smartSearch": "Search by meaning",
   "smartSearchHelp": "Finds notes by what they’re about, not only exact words.",
   "brainOff": "Quick summaries only",
+  "brainNotDownloaded": "Not downloaded yet: quick summaries until it is.",
   "privacyTitle": "Privacy",
   "privacyBody": "Audio, transcripts and summaries never leave this phone. No account, no server, no analytics. The only network use is downloading the models you pick.",
   "storage": "Storage",

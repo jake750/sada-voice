@@ -713,6 +713,12 @@ abstract class AppLocalizations {
   /// **'Quick summaries only'**
   String get brainOff;
 
+  /// No description provided for @brainNotDownloaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Not downloaded yet: quick summaries until it is.'**
+  String get brainNotDownloaded;
+
   /// No description provided for @privacyTitle.
   ///
   /// In en, this message translates to:

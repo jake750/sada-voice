@@ -352,6 +352,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get brainOff => 'ملخّصات سريعة فقط';
 
   @override
+  String get brainNotDownloaded =>
+      'لم يُنزَّل بعد: ملخّصات سريعة إلى أن يُنزَّل.';
+
+  @override
   String get privacyTitle => 'الخصوصية';
 
   @override

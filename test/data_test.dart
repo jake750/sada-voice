@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:sada/core/format.dart';
 import 'package:sada/data/note_repository.dart';
 import 'package:sada/domain/note.dart';
 import 'package:sada/features/ai/transcript_timing.dart';
@@ -39,6 +40,12 @@ Note sample({String id = 'n1', NoteStatus status = NoteStatus.ready, DateTime? a
     );
 
 void main() {
+  test('Arabic dates use Western digits and tags stay whole in RTL', () {
+    expect(westernDigits('٢:٢٣ م'), '2:23 م');
+    expect(westernDigits('0:28'), '0:28');
+    expect(hashTag('budget'), '\u2068#budget\u2069');
+  });
+
   sqfliteFfiInit();
   late Directory tmp;
 

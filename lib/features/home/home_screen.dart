@@ -168,7 +168,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ),
                         for (final t in tags)
                           _FilterChip(
-                            label: '#$t',
+                            label: hashTag(t),
                             selected: _filter == 'tag:$t',
                             onTap: () => setState(() => _filter = _filter == 'tag:$t' ? 'all' : 'tag:$t'),
                           ),
