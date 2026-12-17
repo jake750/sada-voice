@@ -70,6 +70,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get statusFailed => 'تعذّرت معالجة هذه الملاحظة';
 
   @override
+  String get pausedInterrupted => 'توقّف بسبب مكالمة أو تغيّر الميكروفون';
+
+  @override
+  String get micStarting => 'تجهيز الميكروفون';
+
+  @override
   String get failedTooLong =>
       'تحتاج هذه الملاحظة ذاكرة أكثر مما هو متاح في هذا الهاتف. أغلق التطبيقات الأخرى وحاول مجددًا.';
 

@@ -18,9 +18,19 @@ enum RecPhase { idle, starting, recording, paused, saving, denied }
 
 @immutable
 class RecorderState {
-  const RecorderState({this.phase = RecPhase.idle, this.elapsed = Duration.zero, this.levels = const [], this.noteId});
+  const RecorderState({
+    this.phase = RecPhase.idle,
+    this.elapsed = Duration.zero,
+    this.levels = const [],
+    this.noteId,
+    this.interrupted = false,
+  });
   final RecPhase phase;
   final Duration elapsed;
+
+  /// Paused by the system (a call, another app taking the mic), not by the
+  /// user. The user resumes.
+  final bool interrupted;
 
   /// Recent loudness values 0..1, newest last (live waveform).
   final List<double> levels;
@@ -28,20 +38,29 @@ class RecorderState {
 
   bool get live => phase == RecPhase.recording || phase == RecPhase.paused;
 
-  RecorderState copyWith({RecPhase? phase, Duration? elapsed, List<double>? levels, String? noteId}) => RecorderState(
+  RecorderState copyWith({RecPhase? phase, Duration? elapsed, List<double>? levels, String? noteId, bool? interrupted}) => RecorderState(
         phase: phase ?? this.phase,
         elapsed: elapsed ?? this.elapsed,
         levels: levels ?? this.levels,
         noteId: noteId ?? this.noteId,
+        interrupted: interrupted ?? this.interrupted,
       );
 }
 
 /// Labels for the system notification, passed in from the UI so they follow
 /// the app language.
 class RecordingLabels {
-  const RecordingLabels({required this.title, required this.paused, required this.pause, required this.resume, required this.stop});
+  const RecordingLabels({
+    required this.title,
+    required this.paused,
+    required this.interrupted,
+    required this.pause,
+    required this.resume,
+    required this.stop,
+  });
   final String title;
   final String paused;
+  final String interrupted;
   final String pause;
   final String resume;
   final String stop;
@@ -68,9 +87,13 @@ List<double> downsample(List<double> levels, int n) {
   return out;
 }
 
+/// Makes the platform recorder; tests swap in a fake.
+final audioRecorderFactoryProvider = Provider<AudioRecorder Function()>((ref) => AudioRecorder.new);
+
 class RecorderController extends Notifier<RecorderState> {
   AudioRecorder? _rec;
   StreamSubscription<Amplitude>? _ampSub;
+  StreamSubscription<RecordState>? _stateSub;
   Timer? _ticker;
   final _history = <double>[];
   final _clock = Stopwatch();
@@ -105,7 +128,10 @@ class RecorderController extends Notifier<RecorderState> {
     if (state.phase != RecPhase.idle && state.phase != RecPhase.denied) return;
     _labels = labels;
     state = const RecorderState(phase: RecPhase.starting);
-    final rec = _rec = AudioRecorder();
+    // Asked once, before the mic: a dialog that pops up after recording has
+    // started makes people talk over it and lose their first words.
+    await askNotificationsOnce(ref.read(prefsProvider));
+    final rec = _rec = ref.read(audioRecorderFactoryProvider)();
     if (!await rec.hasPermission()) {
       state = const RecorderState(phase: RecPhase.denied);
       return;
@@ -129,9 +155,25 @@ class RecorderController extends Notifier<RecorderState> {
         numChannels: 1,
         autoGain: true,
         noiseSuppress: true,
+        // A call or another app taking the mic pauses the take; the user
+        // resumes it (see onStateChanged below).
+        audioInterruption: AudioInterruptionMode.pause,
       ),
       path: _path!,
     );
+    // The recorder pauses and resumes on its own for interruptions; follow it
+    // so the clock, the screen and the notification stay true.
+    _stateSub = rec.onStateChanged().listen((s) {
+      if (s == RecordState.pause && state.phase == RecPhase.recording) {
+        _clock.stop();
+        state = state.copyWith(phase: RecPhase.paused, elapsed: _clock.elapsed, interrupted: true);
+        _notify();
+      } else if (s == RecordState.record && state.phase == RecPhase.paused) {
+        _clock.start();
+        state = state.copyWith(phase: RecPhase.recording, interrupted: false);
+        _notify();
+      }
+    });
     _history.clear();
     _clock
       ..reset()
@@ -148,18 +190,19 @@ class RecorderController extends Notifier<RecorderState> {
 
   Future<void> pause() async {
     if (state.phase != RecPhase.recording) return;
-    await _rec?.pause();
+    // State first: the recorder's own pause event must not read as a call.
     _clock.stop();
-    state = state.copyWith(phase: RecPhase.paused, elapsed: _clock.elapsed);
+    state = state.copyWith(phase: RecPhase.paused, elapsed: _clock.elapsed, interrupted: false);
     _notify();
+    await _rec?.pause();
   }
 
   Future<void> resume() async {
     if (state.phase != RecPhase.paused) return;
-    await _rec?.resume();
     _clock.start();
-    state = state.copyWith(phase: RecPhase.recording);
+    state = state.copyWith(phase: RecPhase.recording, interrupted: false);
     _notify();
+    await _rec?.resume();
   }
 
   /// Stops, saves and queues the note. Returns its id.
@@ -197,7 +240,7 @@ class RecorderController extends Notifier<RecorderState> {
     final t = _fmt(_clock.elapsed);
     final paused = state.phase == RecPhase.paused;
     unawaited(RecordingService.update(
-      title: paused ? l.paused : l.title,
+      title: paused ? (state.interrupted ? l.interrupted : l.paused) : l.title,
       text: t,
       buttons: [
         NotificationButton(id: paused ? RecordingService.resumeId : RecordingService.pauseId, text: paused ? l.resume : l.pause),
@@ -213,6 +256,8 @@ class RecorderController extends Notifier<RecorderState> {
     _ticker = null;
     await _ampSub?.cancel();
     _ampSub = null;
+    await _stateSub?.cancel();
+    _stateSub = null;
     await _rec?.dispose();
     _rec = null;
     if (Platform.isAndroid) await RecordingService.stop();

@@ -41,8 +41,15 @@ class _SadaAppState extends ConsumerState<SadaApp> with SingleTickerProviderStat
     _widgetSub = HomeWidget.widgetClicked.listen(_handleWidgetUri, onError: (_) {});
   }
 
-  void _handleWidgetUri(Uri? uri) {
+  Future<void> _handleWidgetUri(Uri? uri) async {
     if (uri?.host != 'record') return;
+    // Not over the welcome screen: the first run starts there.
+    if (!ref.read(settingsProvider).onboarded) return;
+    // The widget's link carries a key only this app and its widget know
+    // (QuickRecordWidget.kt). MainActivity is exported, so another app
+    // could otherwise send the same link to start a recording.
+    final key = await HomeWidget.getWidgetData<String>('launchKey');
+    if (key == null || uri!.queryParameters['k'] != key) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final nav = navigatorKey.currentState;
       if (nav != null) RecordScreen.open(nav.context);

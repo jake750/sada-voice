@@ -203,6 +203,18 @@ abstract class AppLocalizations {
   /// **'Couldn’t process this note'**
   String get statusFailed;
 
+  /// No description provided for @pausedInterrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused by a call or a mic change'**
+  String get pausedInterrupted;
+
+  /// No description provided for @micStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting the mic'**
+  String get micStarting;
+
   /// No description provided for @failedTooLong.
   ///
   /// In en, this message translates to:

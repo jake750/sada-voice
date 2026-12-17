@@ -16,18 +16,19 @@ import 'recorder_controller.dart';
 class RecordScreen extends ConsumerStatefulWidget {
   const RecordScreen({super.key});
 
-  static bool _showing = false;
+  /// True from a push until the screen has started the recorder (or gone):
+  /// the recorder's own phase guards after that.
+  static bool _opening = false;
 
-  /// Opens the recorder unless it is already showing: tapping the home-screen
-  /// widget again mid-recording must not stack a second, idle recorder.
+  /// Opens the recorder unless a take is already going: tapping the
+  /// home-screen widget again mid-recording must not stack a second, idle
+  /// recorder. The recorder's phase says it, not a flag that a screen
+  /// closed some other way could leave set.
   static Future<void> open(BuildContext context) async {
-    if (_showing) return;
-    _showing = true;
-    try {
-      await _push(context);
-    } finally {
-      _showing = false;
-    }
+    final phase = ProviderScope.containerOf(context, listen: false).read(recorderProvider).phase;
+    if (_opening || (phase != RecPhase.idle && phase != RecPhase.denied)) return;
+    _opening = true;
+    await _push(context);
   }
 
   static Future<void> _push(BuildContext context) => Navigator.of(context).push(
@@ -54,18 +55,45 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
   }
 
+  @override
+  void dispose() {
+    RecordScreen._opening = false;
+    super.dispose();
+  }
+
   Future<void> _start() async {
     final l = AppLocalizations.of(context);
     HapticFeedback.mediumImpact();
-    await ref.read(recorderProvider.notifier).start(
-          RecordingLabels(title: l.recording, paused: l.paused, pause: l.pause, resume: l.resume, stop: l.done),
+    // start() moves the phase on before its first await.
+    final starting = ref.read(recorderProvider.notifier).start(
+          RecordingLabels(
+            title: l.recording,
+            paused: l.paused,
+            interrupted: l.pausedInterrupted,
+            pause: l.pause,
+            resume: l.resume,
+            stop: l.done,
+          ),
         );
+    RecordScreen._opening = false;
+    await starting;
   }
 
+  // Saving and discarding don't close the screen themselves: the listener in
+  // build does, whatever ended the take (these buttons, or Done in the
+  // notification while the app was in the background).
   Future<void> _finish() async {
     HapticFeedback.heavyImpact();
     await ref.read(recorderProvider.notifier).stop();
-    if (mounted) Navigator.of(context).pop();
+  }
+
+  /// Closes this screen, and any dialog open on top of it.
+  void _close() {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    final nav = Navigator.of(context);
+    nav.popUntil((r) => r == route);
+    nav.pop();
   }
 
   Future<void> _discard() async {
@@ -90,7 +118,6 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
       if (ok != true) return;
     }
     await ref.read(recorderProvider.notifier).discard();
-    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -100,11 +127,17 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
     final st = ref.watch(recorderProvider);
     final level = st.levels.isEmpty || st.phase != RecPhase.recording ? 0.0 : st.levels.last;
     final paused = st.phase == RecPhase.paused;
+    ref.listen(recorderProvider.select((s) => s.phase), (prev, next) {
+      final ended = prev == RecPhase.recording || prev == RecPhase.paused || prev == RecPhase.saving;
+      if (next == RecPhase.idle && ended && mounted) _close();
+    });
 
     return PopScope(
-      canPop: !st.live,
+      // Back while live saves (never lose a take); while the mic is starting
+      // or the take is saving, back waits for it.
+      canPop: st.phase == RecPhase.idle || st.phase == RecPhase.denied,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && st.live) _finish(); // back = save, never lose a take
+        if (!didPop && st.live) _finish();
       },
       child: Scaffold(
         body: SafeArea(
@@ -114,23 +147,31 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
                   children: [
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.xs),
-                      child: Row(
-                        children: [
-                          IconButton(tooltip: l.discard, icon: const Icon(Icons.close_rounded), onPressed: _discard),
-                          const Spacer(),
-                          Icon(Icons.lock_outline_rounded, size: 14, color: p.textMuted),
-                          const SizedBox(width: Space.xs + 2),
-                          Text(l.listeningLocal, style: context.text.labelSmall),
-                          const SizedBox(width: Space.lg),
-                        ],
+                      // No close button up here: it read as "close" but threw
+                      // the take away. Discard is the trash button below, and
+                      // back saves.
+                      child: SizedBox(
+                        height: 48,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.lock_outline_rounded, size: 14, color: p.textMuted),
+                            const SizedBox(width: Space.xs + 2),
+                            Text(l.listeningLocal, style: context.text.labelSmall),
+                          ],
+                        ),
                       ),
                     ),
                     const Spacer(flex: 2),
                     AnimatedSwitcher(
                       duration: Motion.of(context, Motion.calmDuration),
                       child: Text(
-                        paused ? l.paused : l.recording,
-                        key: ValueKey(paused),
+                        switch (st.phase) {
+                          RecPhase.starting => l.micStarting,
+                          RecPhase.paused => st.interrupted ? l.pausedInterrupted : l.paused,
+                          _ => l.recording,
+                        },
+                        key: ValueKey((st.phase, st.interrupted)),
                         style: context.text.labelLarge?.copyWith(color: paused ? p.textMuted : p.accentInk),
                       ),
                     ),

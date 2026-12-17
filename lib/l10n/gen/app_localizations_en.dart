@@ -70,6 +70,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statusFailed => 'Couldn’t process this note';
 
   @override
+  String get pausedInterrupted => 'Paused by a call or a mic change';
+
+  @override
+  String get micStarting => 'Starting the mic';
+
+  @override
   String get failedTooLong =>
       'This note needs more memory than this phone has free. Close other apps and try again.';
 

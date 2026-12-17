@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../../app/providers.dart';
 import '../../core/theme/tokens.dart';
@@ -7,9 +8,11 @@ import '../../core/widgets/motion_widgets.dart';
 import '../../core/widgets/waveforms.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../home/home_screen.dart';
+import '../recorder/background_service.dart';
 
-/// One calm screen, then straight to recording. No account, no permissions
-/// asked up front (the mic is requested on the first tap of Record).
+/// One calm screen, then straight to recording. No account. The mic and
+/// notification permissions are asked on the way out, so no dialog pops up
+/// once the first recording has started.
 class OnboardingScreen extends ConsumerWidget {
   const OnboardingScreen({super.key});
 
@@ -84,9 +87,13 @@ class OnboardingScreen extends ConsumerWidget {
                     child: SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: () {
+                        onPressed: () async {
+                          await Permission.microphone.request();
+                          await askNotificationsOnce(ref.read(prefsProvider));
                           ref.read(settingsProvider.notifier).markOnboarded();
-                          Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => const HomeScreen()));
+                          if (context.mounted) {
+                            Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => const HomeScreen()));
+                          }
                         },
                         child: Text(l.onbCta),
                       ),

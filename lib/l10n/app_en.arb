@@ -20,6 +20,8 @@
   "statusIndexing": "Indexing for search",
   "statusNeedsModel": "Needs the speech model",
   "statusFailed": "Couldn’t process this note",
+  "pausedInterrupted": "Paused by a call or a mic change",
+  "micStarting": "Starting the mic",
   "failedTooLong": "This note needs more memory than this phone has free. Close other apps and try again.",
   "failedAudioMissing": "The recording file is missing, so this note can’t be transcribed.",
   "modelCrashHint": "Summarised with the built-in rules: the summary model needed more memory than this phone has free.",
