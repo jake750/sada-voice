@@ -55,6 +55,17 @@ android {
     }
 }
 
+// A release signed with the debug key can't update an installed copy (and
+// anyone could sign one): locally it is a fallback for trying a build, in CI
+// it is an error.
+if (System.getenv("CI") == "true" && android.signingConfigs.findByName("release") == null) {
+    gradle.taskGraph.whenReady {
+        if (allTasks.any { it.project == project && it.name.contains("Release") }) {
+            throw GradleException("Release signing is missing: android/key.properties has no storeFile")
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

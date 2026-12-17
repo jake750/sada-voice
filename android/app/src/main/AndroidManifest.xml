@@ -12,7 +12,6 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Sada"
-        android:largeHeap="true"
         android:allowBackup="false"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

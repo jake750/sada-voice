@@ -124,8 +124,9 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final p = context.palette;
-    final st = ref.watch(recorderProvider);
-    final level = st.levels.isEmpty || st.phase != RecPhase.recording ? 0.0 : st.levels.last;
+    // The levels change many times a second: only the clock, the orb and the
+    // waveform below follow them, not the whole screen.
+    final st = ref.watch(recorderProvider.select((s) => (phase: s.phase, interrupted: s.interrupted, live: s.live)));
     final paused = st.phase == RecPhase.paused;
     ref.listen(recorderProvider.select((s) => s.phase), (prev, next) {
       final ended = prev == RecPhase.recording || prev == RecPhase.paused || prev == RecPhase.saving;
@@ -176,40 +177,51 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
                       ),
                     ),
                     const SizedBox(height: Space.sm),
-                    Text(
-                      formatClock(st.elapsed),
-                      style: context.text.displaySmall
-                          ?.merge(monoFigures)
-                          .copyWith(fontSize: 56, fontWeight: FontWeight.w500, letterSpacing: -1, color: paused ? p.textSecondary : p.textPrimary),
-                    ),
-                    const Spacer(),
-                    SizedBox(
-                      height: 260,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          EchoRings(level: level, color: p.accent, active: !paused, size: 260),
-                          Hero(
-                            tag: 'record-orb',
-                            child: AnimatedScale(
-                              scale: paused ? .9 : 1 + level * .12,
-                              duration: const Duration(milliseconds: 120),
-                              curve: Curves.easeOut,
-                              child: Container(
-                                width: 96,
-                                height: 96,
-                                decoration: BoxDecoration(color: paused ? p.raised : p.accent, shape: BoxShape.circle),
-                                child: Icon(Icons.mic_rounded, color: paused ? p.textSecondary : p.onAccent, size: 38),
-                              ),
-                            ),
-                          ),
-                        ],
+                    Consumer(
+                      builder: (context, ref, _) => Text(
+                        formatClock(Duration(seconds: ref.watch(recorderProvider.select((s) => s.elapsed.inSeconds)))),
+                        style: context.text.displaySmall
+                            ?.merge(monoFigures)
+                            .copyWith(fontSize: 56, fontWeight: FontWeight.w500, letterSpacing: -1, color: paused ? p.textSecondary : p.textPrimary),
                       ),
                     ),
                     const Spacer(),
+                    Consumer(builder: (context, ref, _) {
+                      final level = ref.watch(recorderProvider.select((s) => s.levels.isEmpty || s.phase != RecPhase.recording ? 0.0 : s.levels.last));
+                      return SizedBox(
+                        height: 260,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            EchoRings(level: level, color: p.accent, active: !paused, size: 260),
+                            Hero(
+                              tag: 'record-orb',
+                              child: AnimatedScale(
+                                scale: paused ? .9 : 1 + level * .12,
+                                duration: const Duration(milliseconds: 120),
+                                curve: Curves.easeOut,
+                                child: Container(
+                                  width: 96,
+                                  height: 96,
+                                  decoration: BoxDecoration(color: paused ? p.raised : p.accent, shape: BoxShape.circle),
+                                  child: Icon(Icons.mic_rounded, color: paused ? p.textSecondary : p.onAccent, size: 38),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    const Spacer(),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: Space.xxl),
-                      child: LiveWaveform(levels: st.levels, color: paused ? p.textMuted : p.textPrimary, height: 72),
+                      child: Consumer(
+                        builder: (context, ref, _) => LiveWaveform(
+                          levels: ref.watch(recorderProvider.select((s) => s.levels)),
+                          color: paused ? p.textMuted : p.textPrimary,
+                          height: 72,
+                        ),
+                      ),
                     ),
                     const Spacer(flex: 2),
                     Padding(

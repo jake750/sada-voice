@@ -62,7 +62,7 @@ The short version. The reasoning, alternatives and trade-offs are in [DECISIONS.
 | LLM | llamadart (llama.cpp) + Qwen 3.5 0.8B Q4_K_M | Prebuilt runtimes, JSON-schema output, 0.5 GB that fits mid-range phones |
 | Search | EmbeddingGemma 2 + cosine in Dart | 175 MB, multilingual, a few hundred notes need no vector DB |
 | Fallback | Heuristic brain | The app is useful before any LLM is downloaded |
-| Privacy | No analytics, no backup, no network except model downloads | `allowBackup=false`; audio and models live in app-private storage |
+| Privacy | No analytics, no backup, no network except model downloads | `allowBackup=false`; audio and models live in app-private storage. Notes don't follow you to a new phone: share the ones to keep |
 
 ## Build
 

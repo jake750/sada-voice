@@ -35,7 +35,6 @@ class _SadaAppState extends ConsumerState<SadaApp> with SingleTickerProviderStat
   @override
   void initState() {
     super.initState();
-    ThemeReveal._state = this;
     // Quick-record home-screen widget opens sada://record.
     HomeWidget.initiallyLaunchedFromHomeWidget().then(_handleWidgetUri).catchError((_) {});
     _widgetSub = HomeWidget.widgetClicked.listen(_handleWidgetUri, onError: (_) {});
@@ -60,7 +59,6 @@ class _SadaAppState extends ConsumerState<SadaApp> with SingleTickerProviderStat
   void dispose() {
     _widgetSub?.cancel();
     _reveal.dispose();
-    ThemeReveal._state = null;
     super.dispose();
   }
 
@@ -163,10 +161,8 @@ class _HoleClipper extends CustomClipper<Path> {
 
 /// Entry point for the theme switch with the circular reveal.
 abstract final class ThemeReveal {
-  static _SadaAppState? _state;
-
   static Future<void> switchTo(BuildContext context, ThemeMode mode, {Offset? origin}) async {
-    final s = _state;
+    final s = context.findAncestorStateOfType<_SadaAppState>();
     if (s == null) return;
     final box = context.findRenderObject() as RenderBox?;
     final o = origin ?? (box == null ? Offset.zero : box.localToGlobal(box.size.center(Offset.zero)));

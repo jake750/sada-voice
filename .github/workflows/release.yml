@@ -84,6 +84,10 @@ jobs:
           } > android/key.properties
 
       - run: flutter pub get
+      # The same checks as Check: a release never ships what Check would refuse.
+      - run: flutter gen-l10n
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
       # llama.cpp has no 32-bit build: arm64 for phones, x86_64 for emulators.
       # Split builds only: a universal APK would still carry sherpa-onnx's 32-bit libs without Flutter's.
       - run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
