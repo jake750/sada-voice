@@ -316,6 +316,25 @@ void main() {
     });
   });
 
+  group('providers', () {
+    test('the list leaves out word timings; the note screen gets them and follows edits', () async {
+      final c = await containerWith(Engines(brain: const HeuristicBrain()));
+      final segs = [TranscriptSegment(startMs: 0, endMs: 1000, text: 'hello there', words: spreadWords('hello there', 0, 1000))];
+      await repo.insert(Note.fromRow({...recorded('n', audio.path, status: NoteStatus.ready).copyWith(segments: segs, transcript: 'hello there').toRow()}));
+      final list = await c.read(notesProvider.future);
+      expect(list.single.segments, isEmpty);
+      expect(list.single.transcript, 'hello there');
+
+      final sub = c.listen(noteProvider('n'), (_, _) {});
+      await until(() => c.read(noteProvider('n'))?.segments.isNotEmpty ?? false);
+      await repo.setTitle('n', 'New title');
+      await until(() => c.read(noteProvider('n'))!.title == 'New title');
+      await repo.delete((await repo.byId('n'))!);
+      await until(() => c.read(noteProvider('n')) == null);
+      sub.close();
+    });
+  });
+
   group('migrations', () {
     test('a version 2 database gains the new columns and keeps its notes', () async {
       final path = p.join(tmp.path, 'old.db');

@@ -60,7 +60,7 @@ List<SearchHit> rankNotes(List<Note> notes, String query, {Float32List? queryVec
   final terms = q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).map(_stripArticle).toList();
   final hits = <SearchHit>[];
   for (final n in notes) {
-    final doc = normalizeForSearch(noteDocument(n));
+    final doc = _searchText[n] ??= normalizeForSearch(noteDocument(n));
     final kwHits = terms.where(doc.contains).length;
     final sem = queryVector != null && n.embedding != null ? cosine(queryVector, n.embedding!) : 0.0;
     if (kwHits == terms.length) {
@@ -74,6 +74,10 @@ List<SearchHit> rankNotes(List<Note> notes, String query, {Float32List? queryVec
   hits.sort((a, b) => b.score.compareTo(a.score));
   return hits;
 }
+
+/// A note's normalised search text, made once per loaded copy of the note
+/// (the list reloads new copies when notes change), not on every keystroke.
+final _searchText = Expando<String>('searchText');
 
 /// "الاجتماع" should also find "للاجتماع" / "بالاجتماع": drop the article.
 String _stripArticle(String t) => t.length > 4 && t.startsWith('ال') ? t.substring(2) : t;

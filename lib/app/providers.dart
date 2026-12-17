@@ -91,24 +91,45 @@ final enginesProvider = Provider<Engines>((ref) {
   return Engines(speech: speech, speechModelId: speechId, brain: brain, embedder: embedder);
 });
 
+/// Every note for the list and search, without the word timings (the
+/// heaviest column, only the note screen uses it).
 class NotesController extends AsyncNotifier<List<Note>> {
   @override
   Future<List<Note>> build() async {
     final repo = ref.watch(repositoryProvider);
     final sub = repo.changes.listen((_) async {
-      state = AsyncData(await repo.all());
+      final notes = await repo.list();
+      if (ref.mounted) state = AsyncData(notes);
     });
     ref.onDispose(sub.cancel);
-    return repo.all();
+    return repo.list();
   }
 }
 
 final notesProvider = AsyncNotifierProvider<NotesController, List<Note>>(NotesController.new);
 
-final noteProvider = Provider.family<Note?, String>((ref, id) {
-  final notes = ref.watch(notesProvider).value ?? const [];
-  for (final n in notes) {
-    if (n.id == id) return n;
+/// One note with everything, reloaded when notes change. It starts from the
+/// list's copy so the note screen opens at once, then gets the timings.
+class NoteById extends Notifier<Note?> {
+  NoteById(this.id);
+  final String id;
+
+  @override
+  Note? build() {
+    final repo = ref.watch(repositoryProvider);
+    final sub = repo.changes.listen((_) => _load(repo));
+    ref.onDispose(sub.cancel);
+    unawaited(_load(repo));
+    for (final n in ref.read(notesProvider).value ?? const <Note>[]) {
+      if (n.id == id) return n;
+    }
+    return null;
   }
-  return null;
-});
+
+  Future<void> _load(NoteRepository repo) async {
+    final n = await repo.byId(id);
+    if (ref.mounted) state = n;
+  }
+}
+
+final noteProvider = NotifierProvider.autoDispose.family<NoteById, Note?, String>(NoteById.new);
