@@ -70,6 +70,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statusFailed => 'Couldn’t process this note';
 
   @override
+  String get retranscribeAr => 'Transcribe again in Arabic';
+
+  @override
+  String get retranscribeEn => 'Transcribe again in English';
+
+  @override
   String get errSpace => 'Not enough free storage for this model';
 
   @override

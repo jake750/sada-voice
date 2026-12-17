@@ -131,6 +131,40 @@ Stream<Float32List> readPcmChunks(File file, WavInfo info, {double seconds = 4})
   }
 }
 
+/// [parseWav] for a file, for code that can't await (the speech isolate).
+WavInfo? readWavInfoSync(String path) {
+  final raf = File(path).openSync();
+  try {
+    final length = raf.lengthSync();
+    return parseWav(raf.readSync(length < 4096 ? length : 4096), length);
+  } finally {
+    raf.closeSync();
+  }
+}
+
+/// [readPcmChunks] for code that can't await (the speech isolate).
+Iterable<Float32List> readPcmChunksSync(String path, WavInfo info, {double seconds = 4}) sync* {
+  final frameBytes = info.channels * 2;
+  final chunkBytes = (info.sampleRate * seconds).round() * frameBytes;
+  final raf = File(path).openSync();
+  try {
+    var pos = info.dataOffset;
+    final end = info.dataOffset + info.dataBytes;
+    while (pos < end) {
+      raf.setPositionSync(pos);
+      var want = end - pos < chunkBytes ? end - pos : chunkBytes;
+      want -= want % frameBytes;
+      if (want <= 0) break;
+      final bytes = raf.readSync(want);
+      if (bytes.isEmpty) break;
+      pos += bytes.length;
+      yield pcm16ToFloat(bytes, info.channels);
+    }
+  } finally {
+    raf.closeSync();
+  }
+}
+
 /// Little-endian 16-bit PCM to mono floats.
 Float32List pcm16ToFloat(Uint8List bytes, int channels) {
   final b = ByteData.sublistView(bytes);

@@ -70,6 +70,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get statusFailed => 'تعذّرت معالجة هذه الملاحظة';
 
   @override
+  String get retranscribeAr => 'أعد التفريغ بالعربية';
+
+  @override
+  String get retranscribeEn => 'أعد التفريغ بالإنجليزية';
+
+  @override
   String get errSpace => 'لا توجد مساحة تخزين كافية لهذا النموذج';
 
   @override

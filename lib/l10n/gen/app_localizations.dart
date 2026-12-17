@@ -203,6 +203,18 @@ abstract class AppLocalizations {
   /// **'Couldn’t process this note'**
   String get statusFailed;
 
+  /// No description provided for @retranscribeAr.
+  ///
+  /// In en, this message translates to:
+  /// **'Transcribe again in Arabic'**
+  String get retranscribeAr;
+
+  /// No description provided for @retranscribeEn.
+  ///
+  /// In en, this message translates to:
+  /// **'Transcribe again in English'**
+  String get retranscribeEn;
+
   /// No description provided for @errSpace.
   ///
   /// In en, this message translates to:

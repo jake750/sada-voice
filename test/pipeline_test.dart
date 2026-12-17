@@ -143,6 +143,11 @@ void main() {
       final info = parseWav(Uint8List.sublistView(bytes, 0, 64), bytes.length)!;
       final chunks = await readPcmChunks(f, info, seconds: 1).toList();
       expect(chunks.map((c) => c.length), [16000, 16000, 8000]);
+      // The speech isolate reads the same pieces without awaiting.
+      expect(readWavInfoSync(f.path)!.dataBytes, info.dataBytes);
+      final sync = readPcmChunksSync(f.path, info, seconds: 1).toList();
+      expect(sync.map((c) => c.length), [16000, 16000, 8000]);
+      expect(sync.last.last, chunks.last.last);
       expect(chunks.first[0], closeTo(.5, 1e-6));
       expect(chunks.first[1], closeTo(-.5, 1e-6));
     });
@@ -174,6 +179,17 @@ void main() {
       // Its transcript is there: summarise once more with the built-in rules.
       expect((await repo.byId('model'))!.error, NoteErrors.modelCrash);
       expect((await repo.byId('rules'))!.error, NoteErrors.tooLong);
+    });
+
+    test('transcribing again in a chosen language pins it and clears the old text', () async {
+      final segs = [TranscriptSegment(startMs: 0, endMs: 1000, text: 'wrong words', words: spreadWords('wrong words', 0, 1000))];
+      await repo.insert(Note.fromRow({...recorded('n', audio.path, status: NoteStatus.ready).copyWith(segments: segs, transcript: 'wrong words', language: 'en').toRow()}));
+      expect(await repo.resetTranscript('n', language: 'ar'), isTrue);
+      final n = (await repo.byId('n'))!;
+      expect(n.segments, isEmpty);
+      expect(n.transcript, isEmpty);
+      expect(n.language, 'ar');
+      expect(n.status, NoteStatus.queued);
     });
 
     test('a retry starts the count again', () async {

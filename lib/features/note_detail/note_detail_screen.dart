@@ -69,6 +69,8 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
     if (note == null) return const Scaffold(body: SizedBox.shrink());
     _ensureAudio(note);
     final locale = Localizations.localeOf(context).languageCode;
+    final speechReady = ref.watch(enginesProvider.select((e) => e.speech != null));
+    final canRetranscribe = speechReady && !note.status.isBusy && note.status != NoteStatus.recording;
     final noteDir = note.isRtl ? TextDirection.rtl : TextDirection.ltr;
 
     return Scaffold(
@@ -83,6 +85,8 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
               'rename' => _rename(note),
               'copy' => _copy(note),
               'rethink' => ref.read(pipelineProvider.notifier).rethink(note.id),
+              'redo-ar' => _retranscribe(note, 'ar'),
+              'redo-en' => _retranscribe(note, 'en'),
               'delete' => _delete(note),
               _ => null,
             },
@@ -90,6 +94,12 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
               PopupMenuItem(value: 'rename', child: Text(l.rename)),
               PopupMenuItem(value: 'copy', child: Text(l.copy)),
               if (note.transcript.isNotEmpty) PopupMenuItem(value: 'rethink', child: Text(l.rethink)),
+              // Whisper picks the language from the first words; when it
+              // picked wrong, the user says which it is.
+              if (canRetranscribe) ...[
+                PopupMenuItem(value: 'redo-ar', child: Text(l.retranscribeAr)),
+                PopupMenuItem(value: 'redo-en', child: Text(l.retranscribeEn)),
+              ],
               PopupMenuItem(value: 'delete', child: Text(l.deleteNote, style: TextStyle(color: p.danger))),
             ],
           ),
@@ -415,6 +425,12 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
     c.dispose();
     if (title != null && title.isNotEmpty && title != note.title && await ref.read(repositoryProvider).setTitle(note.id, title)) {
       ref.read(pipelineProvider.notifier).scheduleBackfill();
+    }
+  }
+
+  Future<void> _retranscribe(Note note, String language) async {
+    if (await ref.read(repositoryProvider).resetTranscript(note.id, language: language)) {
+      ref.read(pipelineProvider.notifier).enqueue(note.id);
     }
   }
 

@@ -20,6 +20,8 @@
   "statusIndexing": "Indexing for search",
   "statusNeedsModel": "Needs the speech model",
   "statusFailed": "Couldn’t process this note",
+  "retranscribeAr": "Transcribe again in Arabic",
+  "retranscribeEn": "Transcribe again in English",
   "errSpace": "Not enough free storage for this model",
   "tooBigForPhone": "This phone has {gb} GB of memory: this model may close the app while it works",
   "@tooBigForPhone": {"placeholders": {"gb": {"type": "String"}}},

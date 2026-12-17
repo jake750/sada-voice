@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:sherpa_onnx/sherpa_onnx.dart' as so;
 
+import '../../core/wav.dart';
 import '../../domain/note.dart';
 import 'transcript_timing.dart';
 
@@ -65,7 +66,7 @@ class SherpaWhisperStt implements SpeechToText {
     port.listen((msg) {
       if (msg is double) {
         onProgress?.call(msg);
-      } else if (msg is _Out) {
+      } else if (msg is _Out && !done.isCompleted) {
         done.complete(SttResult(
           language: msg.lang.isEmpty ? (language?.isEmpty ?? true ? null : language) : msg.lang,
           segments: [
@@ -89,9 +90,23 @@ class SherpaWhisperStt implements SpeechToText {
 
   static void _run(_Job job) {
     so.initBindings();
-    final wave = so.readWave(job.wav);
-    final rate = wave.sampleRate;
-    final samples = wave.samples;
+    // Sada's own recordings are read a few seconds at a time, so an hour-long
+    // note never sits in memory whole (as floats that was ~230 MB). Any other
+    // WAV goes through sherpa's reader.
+    final info = readWavInfoSync(job.wav);
+    final int rate;
+    final int total;
+    final Iterable<Float32List> pieces;
+    if (info != null && info.sampleRate == sadaWavRate) {
+      rate = info.sampleRate;
+      total = info.dataBytes ~/ (2 * info.channels);
+      pieces = readPcmChunksSync(job.wav, info);
+    } else {
+      final wave = so.readWave(job.wav);
+      rate = wave.sampleRate;
+      total = wave.samples.length;
+      pieces = [wave.samples];
+    }
 
     final vad = so.VoiceActivityDetector(
       config: so.VadModelConfig(
@@ -108,43 +123,67 @@ class SherpaWhisperStt implements SpeechToText {
       ),
       bufferSizeInSeconds: 60,
     );
-    final recognizer = so.OfflineRecognizer(
-      so.OfflineRecognizerConfig(
-        model: so.OfflineModelConfig(
-          whisper: so.OfflineWhisperModelConfig(
-            encoder: job.files.encoder,
-            decoder: job.files.decoder,
-            language: job.language,
-            task: 'transcribe',
+    so.OfflineRecognizer recognizerFor(String language) => so.OfflineRecognizer(
+          so.OfflineRecognizerConfig(
+            model: so.OfflineModelConfig(
+              whisper: so.OfflineWhisperModelConfig(
+                encoder: job.files.encoder,
+                decoder: job.files.decoder,
+                language: language,
+                task: 'transcribe',
+              ),
+              tokens: job.files.tokens,
+              modelType: 'whisper',
+              numThreads: job.threads,
+              debug: false,
+            ),
           ),
-          tokens: job.files.tokens,
-          modelType: 'whisper',
-          numThreads: job.threads,
-          debug: false,
-        ),
-      ),
-    );
+        );
 
+    var language = job.language;
+    var recognizer = recognizerFor(language);
     final chunks = <(int, int, String)>[];
-    var lang = '';
+
     void drain() {
       while (!vad.isEmpty()) {
         final seg = vad.front();
         vad.pop();
-        final text = _decode(recognizer, seg.samples, rate, (l) => lang = lang.isEmpty ? l : lang);
-        if (text.isNotEmpty) {
-          final s = (seg.start * 1000 / rate).round();
-          chunks.add((s, s + (seg.samples.length * 1000 / rate).round(), text));
+        var detected = '';
+        final text = _decode(recognizer, seg.samples, rate, (l) => detected = l);
+        if (text.isEmpty) continue;
+        final s = (seg.start * 1000 / rate).round();
+        chunks.add((s, s + (seg.samples.length * 1000 / rate).round(), text));
+        // Pin the language of the first words. Left on auto, Whisper guesses
+        // again for every phrase, and one wrong guess turns a line of Arabic
+        // into an English "translation" in the middle of the note.
+        if (language.isEmpty && detected.isNotEmpty) {
+          language = detected;
+          recognizer.free();
+          recognizer = recognizerFor(language);
         }
       }
     }
 
+    // Very short notes can slip under the VAD; they are kept to decode whole.
+    final short = total < rate * 28 ? Float32List(total) : null;
     const window = 512;
+    var carry = Float32List(0);
+    var done = 0;
     var lastReport = -1.0;
-    for (var i = 0; i + window <= samples.length; i += window) {
-      vad.acceptWaveform(Float32List.sublistView(samples, i, i + window));
-      drain();
-      final p = i / samples.length;
+    for (final piece in pieces) {
+      if (short != null) {
+        final n = piece.length < total - done ? piece.length : total - done;
+        short.setRange(done, done + n, piece);
+      }
+      final buf = carry.isEmpty ? piece : (Float32List(carry.length + piece.length)..setAll(0, carry)..setAll(carry.length, piece));
+      var i = 0;
+      for (; i + window <= buf.length; i += window) {
+        vad.acceptWaveform(Float32List.sublistView(buf, i, i + window));
+        drain();
+      }
+      carry = Float32List.fromList(Float32List.sublistView(buf, i));
+      done += piece.length;
+      final p = total == 0 ? 1.0 : done / total;
       if (p - lastReport > .02) {
         job.out.send(p);
         lastReport = p;
@@ -153,26 +192,28 @@ class SherpaWhisperStt implements SpeechToText {
     vad.flush();
     drain();
 
-    // Very short notes can slip under the VAD; decode them whole, but only
-    // when there is sound at all: Whisper invents text for silence.
-    if (chunks.isEmpty && samples.length < rate * 28 && hasAudibleSound(samples, rate)) {
-      final text = _decode(recognizer, samples, rate, (l) => lang = l);
-      if (text.isNotEmpty) chunks.add((0, (samples.length * 1000 / rate).round(), text));
+    // Only when there is sound at all: Whisper invents text for silence.
+    if (chunks.isEmpty && short != null && hasAudibleSound(short, rate)) {
+      final text = _decode(recognizer, short, rate, (l) => language = language.isEmpty ? l : language);
+      if (text.isNotEmpty) chunks.add((0, (total * 1000 / rate).round(), text));
     }
 
     vad.free();
     recognizer.free();
     job.out.send(1.0);
-    job.out.send(_Out(lang.replaceAll(RegExp(r'[<>|]'), ''), chunks));
+    job.out.send(_Out(language, chunks));
   }
 
+  /// Decodes one stretch of speech; [onLang] gets the language Whisper heard
+  /// ("en", "ar"), without its <|…|> markers.
   static String _decode(so.OfflineRecognizer r, Float32List s, int rate, void Function(String) onLang) {
     final stream = r.createStream();
     stream.acceptWaveform(samples: s, sampleRate: rate);
     r.decode(stream);
     final res = r.getResult(stream);
     stream.free();
-    if (res.lang.isNotEmpty) onLang(res.lang);
+    final lang = res.lang.replaceAll(RegExp(r'[<>|]'), '');
+    if (lang.isNotEmpty) onLang(lang);
     return cleanWhisperText(res.text);
   }
 }
