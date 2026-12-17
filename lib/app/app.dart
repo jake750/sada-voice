@@ -1,0 +1,161 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:home_widget/home_widget.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../core/theme/app_theme.dart';
+import '../features/home/home_screen.dart';
+import '../features/onboarding/onboarding_screen.dart';
+import '../features/recorder/record_screen.dart';
+import '../l10n/gen/app_localizations.dart';
+import 'providers.dart';
+
+final navigatorKey = GlobalKey<NavigatorState>();
+
+class SadaApp extends ConsumerStatefulWidget {
+  const SadaApp({super.key});
+
+  @override
+  ConsumerState<SadaApp> createState() => _SadaAppState();
+}
+
+class _SadaAppState extends ConsumerState<SadaApp> with SingleTickerProviderStateMixin {
+  final _boundary = GlobalKey();
+  late final _reveal = AnimationController(vsync: this, duration: const Duration(milliseconds: 560));
+  ui.Image? _snapshot;
+  Offset _origin = Offset.zero;
+  StreamSubscription<Uri?>? _widgetSub;
+
+  @override
+  void initState() {
+    super.initState();
+    ThemeReveal._state = this;
+    // Quick-record home-screen widget opens sada://record.
+    HomeWidget.initiallyLaunchedFromHomeWidget().then(_handleWidgetUri).catchError((_) {});
+    _widgetSub = HomeWidget.widgetClicked.listen(_handleWidgetUri, onError: (_) {});
+  }
+
+  void _handleWidgetUri(Uri? uri) {
+    if (uri?.host != 'record') return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final nav = navigatorKey.currentState;
+      if (nav != null) RecordScreen.open(nav.context);
+    });
+  }
+
+  @override
+  void dispose() {
+    _widgetSub?.cancel();
+    _reveal.dispose();
+    ThemeReveal._state = null;
+    super.dispose();
+  }
+
+  /// Circular reveal: snapshot the old frame, switch the theme underneath,
+  /// then cut a growing hole into the snapshot from where the user tapped.
+  Future<void> _switch(ThemeMode mode, Offset origin) async {
+    final settings = ref.read(settingsProvider.notifier);
+    final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final boundary = _boundary.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (reduced || boundary == null || _reveal.isAnimating) {
+      settings.setTheme(mode);
+      return;
+    }
+    final dpr = View.of(context).devicePixelRatio;
+    final image = await boundary.toImage(pixelRatio: dpr);
+    setState(() {
+      _snapshot = image;
+      _origin = origin;
+    });
+    settings.setTheme(mode);
+    await _reveal.forward(from: 0);
+    final old = _snapshot;
+    setState(() => _snapshot = null);
+    old?.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.watch(settingsProvider);
+    final app = MaterialApp(
+      navigatorKey: navigatorKey,
+      debugShowCheckedModeBanner: false,
+      onGenerateTitle: (c) => AppLocalizations.of(c).appName,
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: s.themeMode,
+      themeAnimationDuration: _snapshot != null ? Duration.zero : const Duration(milliseconds: 240),
+      locale: s.localeCode == null ? null : Locale(s.localeCode!),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ],
+      home: s.onboarded ? const HomeScreen() : const OnboardingScreen(),
+    );
+
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          RepaintBoundary(key: _boundary, child: app),
+          if (_snapshot != null)
+            IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _reveal,
+                builder: (context, _) {
+                  final size = MediaQuery.sizeOf(context);
+                  final far = [
+                    Offset.zero,
+                    Offset(size.width, 0),
+                    Offset(0, size.height),
+                    Offset(size.width, size.height),
+                  ].map((c) => (c - _origin).distance).reduce(math.max);
+                  final t = Curves.easeInOutCubic.transform(_reveal.value);
+                  return ClipPath(
+                    clipper: _HoleClipper(_origin, far * t),
+                    child: RawImage(image: _snapshot, fit: BoxFit.cover, width: size.width, height: size.height),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HoleClipper extends CustomClipper<Path> {
+  _HoleClipper(this.center, this.radius);
+  final Offset center;
+  final double radius;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addOval(Rect.fromCircle(center: center, radius: radius));
+
+  @override
+  bool shouldReclip(_HoleClipper o) => o.radius != radius || o.center != center;
+}
+
+/// Entry point for the theme switch with the circular reveal.
+abstract final class ThemeReveal {
+  static _SadaAppState? _state;
+
+  static Future<void> switchTo(BuildContext context, ThemeMode mode, {Offset? origin}) async {
+    final s = _state;
+    if (s == null) return;
+    final box = context.findRenderObject() as RenderBox?;
+    final o = origin ?? (box == null ? Offset.zero : box.localToGlobal(box.size.center(Offset.zero)));
+    await s._switch(mode, o);
+  }
+}

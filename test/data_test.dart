@@ -1,0 +1,198 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sada/data/note_repository.dart';
+import 'package:sada/domain/note.dart';
+import 'package:sada/features/ai/transcript_timing.dart';
+import 'package:sada/features/export/export.dart';
+import 'package:sada/features/models/model_catalog.dart';
+import 'package:sada/features/models/model_store.dart';
+import 'package:sada/features/recorder/recorder_controller.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+Note sample({String id = 'n1', NoteStatus status = NoteStatus.ready, DateTime? at, String? audioPath}) => Note(
+      id: id,
+      createdAt: at ?? DateTime(2026, 12, 17, 9, 30),
+      audioPath: audioPath ?? '/nowhere/$id.wav',
+      title: 'Budget call',
+      durationMs: 83000,
+      language: 'en',
+      transcript: 'email sara the budget',
+      segments: [TranscriptSegment(startMs: 0, endMs: 2000, text: 'email sara the budget', words: spreadWords('email sara the budget', 0, 2000))],
+      summary: 'We agreed on the budget.',
+      tasks: const [NoteTask(text: 'Email Sara', due: 'Friday'), NoteTask(text: 'Book room', done: true)],
+      tags: const ['work', 'budget'],
+      status: status,
+      brainEngine: 'heuristic',
+      embedding: Float32List.fromList([.1, .2, .3]),
+      peaks: const [.1, .5, 1],
+    );
+
+void main() {
+  sqfliteFfiInit();
+  late Directory tmp;
+
+  setUp(() async => tmp = await Directory.systemTemp.createTemp('sada_test'));
+  tearDown(() async => tmp.delete(recursive: true));
+
+  group('note model', () {
+    test('row round trip keeps every field', () {
+      final n = sample();
+      final back = Note.fromRow(n.toRow());
+      expect(back.title, n.title);
+      expect(back.segments.single.words, hasLength(4));
+      expect(back.tasks.first.due, 'Friday');
+      expect(back.tasks.last.done, isTrue);
+      expect(back.tags, ['work', 'budget']);
+      expect(back.embedding, isNotNull);
+      expect(back.embedding![2], closeTo(.3, 1e-6));
+      expect(back.peaks, [.1, .5, 1]);
+      expect(back.openTasks, 1);
+    });
+
+    test('RTL detection follows the transcript', () {
+      expect(sample().isRtl, isFalse);
+      expect(Note(id: 'a', createdAt: DateTime(2026), audioPath: 'x', transcript: 'مرحبا').isRtl, isTrue);
+    });
+  });
+
+  group('repository', () {
+    test('stores, orders newest first, updates and deletes', () async {
+      final repo = await NoteRepository.open(factory: databaseFactoryFfi, path: p.join(tmp.path, 'a.db'));
+      await repo.upsert(sample(id: 'old', at: DateTime(2026, 1, 1)));
+      await repo.upsert(sample(id: 'new', at: DateTime(2026, 6, 1)));
+      expect((await repo.all()).map((n) => n.id), ['new', 'old']);
+
+      final changed = (await repo.byId('old'))!.copyWith(title: 'Renamed');
+      await repo.upsert(changed);
+      expect((await repo.byId('old'))!.title, 'Renamed');
+
+      await repo.delete(changed);
+      expect(await repo.byId('old'), isNull);
+      await repo.close();
+    });
+
+    test('recovers notes interrupted mid-pipeline', () async {
+      final repo = await NoteRepository.open(factory: databaseFactoryFfi, path: p.join(tmp.path, 'b.db'));
+      final audio = File(p.join(tmp.path, 'x.wav'))..writeAsBytesSync([0, 1, 2]);
+      await repo.upsert(sample(id: 'busy', status: NoteStatus.transcribing, audioPath: audio.path));
+      await repo.upsert(sample(id: 'lost', status: NoteStatus.thinking));
+      await repo.upsert(sample(id: 'done'));
+      final recovered = await repo.recoverInterrupted();
+      expect(recovered.map((n) => n.id).toSet(), {'busy', 'lost'});
+      expect((await repo.byId('busy'))!.status, NoteStatus.queued);
+      expect((await repo.byId('lost'))!.status, NoteStatus.failed);
+      expect((await repo.byId('done'))!.status, NoteStatus.ready);
+      await repo.close();
+    });
+  });
+
+  group('model store', () {
+    test('catalog is well formed', () {
+      for (final m in modelCatalog) {
+        expect(m.files, isNotEmpty);
+        for (final f in m.files) {
+          expect(f.sha256, matches(RegExp(r'^[0-9a-f]{64}$')));
+          expect(f.url, startsWith('https://'));
+          expect(f.bytes, greaterThan(0));
+        }
+      }
+      expect(modelsOf(ModelKind.speech).where((m) => m.recommended), hasLength(1));
+    });
+
+    test('downloads, resumes from a partial file and verifies SHA-256', () async {
+      final payload = Uint8List.fromList(List.generate(300000, (i) => i % 251));
+      final hash = sha256.convert(payload).toString();
+      var rangeSeen = '';
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        final range = req.headers.value(HttpHeaders.rangeHeader);
+        if (range != null) {
+          rangeSeen = range;
+          final from = int.parse(RegExp(r'bytes=(\d+)-').firstMatch(range)!.group(1)!);
+          req.response.statusCode = 206;
+          req.response.add(payload.sublist(from));
+        } else {
+          req.response.add(payload);
+        }
+        await req.response.close();
+      });
+
+      final file = ModelFile(name: 'm.bin', url: 'http://127.0.0.1:${server.port}/m.bin', bytes: payload.length, sha256: hash);
+      final spec = ModelSpec(id: 't', kind: ModelKind.search, name: 'T', ramGb: 1, files: [file]);
+      final store = ModelStore(Directory(p.join(tmp.path, 'models')));
+      await store.dir.create();
+      // A previous, interrupted download left the first 100 kB.
+      File('${store.pathOf(file)}.part').writeAsBytesSync(payload.sublist(0, 100000));
+      expect(await store.bytesOnDisk(spec), 100000);
+
+      final seen = <DownloadProgress>[];
+      await store.download(spec, onProgress: seen.add);
+      await server.close(force: true);
+
+      expect(rangeSeen, 'bytes=100000-');
+      expect(await store.isInstalled(spec), isTrue);
+      expect(File(store.pathOf(file)).readAsBytesSync(), payload);
+      expect(seen.any((s) => s.verifying), isTrue);
+      expect(seen.last.fraction, 1);
+
+      await store.remove(spec);
+      expect(await store.isInstalled(spec), isFalse);
+    });
+
+    test('a corrupt download is rejected and removed', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        req.response.add(utf8.encode('tampered'));
+        await req.response.close();
+      });
+      final file = ModelFile(name: 'bad.bin', url: 'http://127.0.0.1:${server.port}/bad', bytes: 8, sha256: 'f' * 64);
+      final spec = ModelSpec(id: 'b', kind: ModelKind.search, name: 'B', ramGb: 1, files: [file]);
+      final store = ModelStore(Directory(p.join(tmp.path, 'models2')));
+      await expectLater(store.download(spec, onProgress: (_) {}), throwsA(isA<ChecksumMismatch>()));
+      await server.close(force: true);
+      expect(File('${store.pathOf(file)}.part').existsSync(), isFalse);
+      expect(await store.isInstalled(spec), isFalse);
+    });
+  });
+
+  group('recorder maths', () {
+    test('dBFS maps to a 0..1 level', () {
+      expect(levelFromDb(-160), 0);
+      expect(levelFromDb(0), 1);
+      expect(levelFromDb(-20), inExclusiveRange(0, 1));
+      expect(levelFromDb(double.negativeInfinity), 0);
+    });
+
+    test('downsample keeps peaks', () {
+      final levels = List.generate(480, (i) => i == 250 ? 1.0 : .1);
+      final d = downsample(levels, 48);
+      expect(d, hasLength(48));
+      expect(d.reduce((a, b) => a > b ? a : b), 1.0);
+      expect(downsample([.2, .3], 48), [.2, .3]);
+    });
+  });
+
+  group('export', () {
+    test('plain text has title, summary, tasks and transcript', () {
+      final t = NoteExport.plainText(sample(), untitled: 'Untitled', tasksLabel: 'Tasks');
+      expect(t, startsWith('Budget call'));
+      expect(t, contains('• Email Sara (Friday)'));
+      expect(t, contains('✓ Book room'));
+      expect(t.trim(), endsWith('email sara the budget'));
+    });
+
+    test('markdown uses checkboxes and timestamps', () {
+      final md = NoteExport.markdown(sample(), untitled: 'U', tasksLabel: 'Tasks', transcriptLabel: 'Transcript', summaryLabel: 'Summary');
+      expect(md, startsWith('# Budget call'));
+      expect(md, contains('- [ ] Email Sara _(Friday)_'));
+      expect(md, contains('- [x] Book room'));
+      expect(md, contains('**[0:00]** email sara the budget'));
+      expect(md, contains('#work #budget'));
+    });
+  });
+}

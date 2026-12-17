@@ -1,0 +1,53 @@
+# Decisions log
+
+Every call made while building Sada autonomously, with the reason. Newest at the bottom.
+
+## Name
+**Sada · صدى** ("echo"). Short, pronounceable in Arabic and English, and it is literally what the app does: your voice comes back to you as text, a summary and tasks. Kept the working name.
+
+## Platform and framework
+- Flutter, Android first. iOS folder kept and plugins chosen to support iOS, but only Android is built and tested.
+- Flutter stable was not installed on the dev machine; installed stable to `C:\flutter`.
+
+## Speech to text: sherpa-onnx + Whisper (int8)
+- `sherpa_onnx` (k2-fsa) runs ONNX models through one native library on arm64, armeabi, x86 and x86_64, has a maintained Dart API, and also ships Silero VAD. One dependency covers VAD + ASR.
+- Rejected `whisper_ggml` (Whisper only, ffmpeg dependency) and `whisper_flutter_new` / `whisper_kit` (stale or iOS-only).
+- Models offered (multilingual, so Arabic MSA and dialect are covered as well as Whisper can):
+  - **Whisper Base int8** (default): encoder 29.1 MB + decoder 130.7 MB + tokens 0.8 MB = ~161 MB. Fast on a mid-range phone.
+  - **Whisper Small int8** (accurate): 112.4 + 262.2 + 0.8 MB = ~375 MB. Noticeably better on Arabic, ~3x slower.
+- Silero VAD (0.6 MB) cuts audio into speech chunks of at most ~20 s, because Whisper only sees 30 s windows. Chunk start/end give segment timestamps; word times inside a chunk are spread by character length (good enough for tap-to-seek, honest about being approximate).
+- Language: auto-detect by default, or pinned to Arabic / English in settings (pinning helps Darija, which Whisper sometimes detects as another language).
+
+## Summary + tasks: llamadart (llama.cpp) + small GGUF instruct model
+- `llamadart` wraps llama.cpp, loads plain GGUF files from a path, streams tokens, and also does embeddings, so one engine covers the LLM and semantic search.
+- Rejected `flutter_gemma` (discontinued, moved to flutter_edge_ai; LiteRT path needs minSdk 30 and arm64 only, Gemma `.task` files are gated behind a Hugging Face login, which breaks "no account").
+- Models (Apache-2.0, ungated, downloadable without login):
+  - **Qwen3.5 0.8B Q4_K_M** (default, 533 MB): multilingual incl. Arabic, fits 3–4 GB RAM phones.
+  - **Qwen2.5 1.5B Instruct Q4_K_M** (better, 1.12 GB): stronger Arabic summaries, needs ~6 GB RAM phones.
+- The LLM is asked for strict JSON (`title`, `summary`, `tasks[]`, `tags[]`) in the language of the note. Output is parsed defensively; if parsing fails we fall back to the on-device heuristic below.
+- **Heuristic fallback (no model needed):** extractive summary (top sentences by keyword weight) + rule-based task finder for English and Arabic/Darija cue phrases ("need to", "don't forget", "لازم", "خاصني", "ما تنساش", "يجب"). The app is fully usable before any LLM is downloaded, and the UI says which engine produced the summary.
+
+## Semantic search: EmbeddingGemma 2 (GGUF) via llamadart
+- `embeddinggemma-2` UD-Q4_K_XL (176 MB), 100+ languages incl. Arabic, Apache-2.0, ungated. Uses the model's query/document prefixes.
+- Vectors are stored as Float32 BLOBs in SQLite; search is a brute-force cosine in Dart (fine below ~10k notes, measured in tests). Results blend semantic score with keyword hits so exact words always rank.
+- Without the embedding model, search falls back to keyword search over title, transcript, summary and tags.
+
+## Model downloads
+- Own downloader (`dio` byte-range requests): progress, pause/resume across app restarts (`.part` files + `Range` header), SHA-256 verification after download (hash computed in a background isolate), atomic rename on success, delete corrupt files.
+- Hashes are pinned in `lib/features/models/model_catalog.dart`, taken from the Hugging Face LFS metadata on 2026-12-17.
+
+## Recording
+- `record` (WAV, 16 kHz mono PCM16, which is what Whisper wants, so no conversion step), amplitude stream for the live waveform, pause/resume.
+- Background recording: `flutter_foreground_task` foreground service with `foregroundServiceType="microphone"` and a persistent notification (Android 14+ requirement).
+- `just_audio` for playback with a position stream that drives the transcript highlight.
+
+## Data
+- SQLite via `sqflite`, plain SQL with a small migration table. No code generation step, so the project builds fast on a weak laptop.
+- Audio files live in app documents storage. Nothing leaves the phone; the only network calls are the model downloads, from Hugging Face / GitHub, started by the user.
+
+## State and architecture
+- Riverpod (`flutter_riverpod`, Notifier API, no codegen).
+- Feature-first folders, each with data / domain / presentation where it earns its keep. AI engines sit behind interfaces (`SpeechToText`, `NoteBrain`, `Embedder`) so tests use fakes and the heuristic fallback is a real implementation of the same interface.
+
+## Design
+See `docs/DESIGN.md` for the research, direction and tokens.

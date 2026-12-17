@@ -1,0 +1,18 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - lib/l10n/gen/**
+    - android/**
+    - ios/**
+  language:
+    strict-casts: true
+
+linter:
+  rules:
+    - prefer_const_constructors
+    - prefer_final_locals
+    - require_trailing_commas
+    - sort_child_properties_last
+    - avoid_print

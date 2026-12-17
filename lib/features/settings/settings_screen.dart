@@ -1,0 +1,252 @@
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import '../../app/app.dart';
+import '../../app/providers.dart';
+import '../../core/format.dart';
+import '../../core/theme/motion.dart';
+import '../../core/theme/tokens.dart';
+import '../../l10n/gen/app_localizations.dart';
+import '../models/model_catalog.dart';
+import '../models/models_screen.dart';
+
+final _storageProvider = FutureProvider.autoDispose<(int, int)>((ref) async {
+  ref.watch(notesProvider);
+  ref.watch(modelManagerProvider.select((m) => m.values.where((s) => s.installed).length));
+  final dir = ref.read(appDirProvider);
+  Future<int> size(String sub) async {
+    final d = Directory(p.join(dir.path, sub));
+    if (!await d.exists()) return 0;
+    var n = 0;
+    await for (final f in d.list(recursive: true)) {
+      if (f is File) n += await f.length();
+    }
+    return n;
+  }
+
+  return (await size('audio'), await size('models'));
+});
+
+class SettingsScreen extends ConsumerWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    final pal = context.palette;
+    final s = ref.watch(settingsProvider);
+    final c = ref.read(settingsProvider.notifier);
+    final storage = ref.watch(_storageProvider).value;
+    final brainInstalled = ref.watch(modelManagerProvider.select((m) => {for (final e in m.entries) if (e.value.installed) e.key}));
+
+    return Scaffold(
+      appBar: AppBar(title: Text(l.settingsTitle)),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: Space.xxxl),
+        children: [
+          _Section(l.appearance),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.page),
+            child: _ThemePicker(value: s.themeMode),
+          ),
+          const SizedBox(height: Space.lg),
+          _ChoiceTile<String?>(
+            title: l.appLanguage,
+            value: s.localeCode,
+            options: {null: l.languageSystem, 'en': 'English', 'ar': 'العربية'},
+            onChanged: c.setLocale,
+          ),
+          _Section(l.kindSpeech),
+          _ChoiceTile<String>(
+            title: l.speechLanguage,
+            subtitle: l.speechLanguageHelp,
+            value: s.speechLanguage,
+            options: {'auto': l.speechAuto, 'ar': l.speechArabic, 'en': l.speechEnglish},
+            onChanged: (v) => c.setSpeechLanguage(v ?? 'auto'),
+          ),
+          _ChoiceTile<String>(
+            title: l.kindBrain,
+            value: s.brainModelId,
+            options: {
+              'off': l.brainOff,
+              for (final m in modelsOf(ModelKind.brain))
+                if (brainInstalled.contains(m.id) || m.id == s.brainModelId) m.id: m.name,
+            },
+            onChanged: (v) => c.setBrainModel(v ?? 'off'),
+          ),
+          SwitchListTile(
+            value: s.smartSearch,
+            onChanged: c.setSmartSearch,
+            title: Text(l.smartSearch),
+            subtitle: Text(l.smartSearchHelp),
+            contentPadding: const EdgeInsets.symmetric(horizontal: Space.page),
+          ),
+          ListTile(
+            title: Text(l.modelsTitle),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ModelsScreen())),
+          ),
+          _Section(l.privacyTitle),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.page),
+            child: Container(
+              padding: const EdgeInsets.all(Space.lg),
+              decoration: BoxDecoration(color: pal.surface, borderRadius: BorderRadius.circular(Radii.card), border: Border.all(color: pal.hairline)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.lock_outline_rounded, size: 20, color: pal.textPrimary),
+                  const SizedBox(width: Space.md),
+                  Expanded(child: Text(l.privacyBody, style: context.text.bodyMedium)),
+                ],
+              ),
+            ),
+          ),
+          _Section(l.storage),
+          ListTile(
+            title: Text(storage == null ? '…' : l.storageUsed(formatBytes(storage.$1), formatBytes(storage.$2))),
+          ),
+          ListTile(
+            title: Text(l.deleteAll, style: TextStyle(color: pal.danger)),
+            leading: Icon(Icons.delete_outline_rounded, color: pal.danger),
+            onTap: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Text(l.deleteAllTitle),
+                  content: Text(l.deleteAllBody),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(l.cancel)),
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      style: TextButton.styleFrom(foregroundColor: pal.danger),
+                      child: Text(l.delete),
+                    ),
+                  ],
+                ),
+              );
+              if (ok == true) await ref.read(repositoryProvider).deleteAll();
+            },
+          ),
+          _Section(l.about),
+          ListTile(title: Text('${l.appName} · صدى'), subtitle: Text(l.version('1.0.0'))),
+        ],
+      ),
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(Space.page, Space.xxl, Space.page, Space.sm),
+        child: Text(text, style: context.text.labelMedium),
+      );
+}
+
+class _ChoiceTile<T> extends StatelessWidget {
+  const _ChoiceTile({required this.title, required this.value, required this.options, required this.onChanged, this.subtitle});
+  final String title;
+  final String? subtitle;
+  final T value;
+  final Map<T, String> options;
+  final ValueChanged<T?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = context.palette;
+    return ListTile(
+      title: Text(title),
+      subtitle: Text(subtitle == null ? (options[value] ?? '') : '${options[value] ?? ''}\n$subtitle'),
+      isThreeLine: subtitle != null,
+      trailing: const Icon(Icons.unfold_more_rounded),
+      onTap: () async {
+        final picked = await showModalBottomSheet<(T,)>(
+          context: context,
+          builder: (ctx) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.sm),
+                  child: Text(title, style: ctx.text.titleMedium),
+                ),
+                for (final e in options.entries)
+                  ListTile(
+                    title: Text(e.value),
+                    trailing: e.key == value ? Icon(Icons.check_rounded, color: pal.accentInk) : null,
+                    onTap: () => Navigator.pop(ctx, (e.key,)),
+                  ),
+                const SizedBox(height: Space.sm),
+              ],
+            ),
+          ),
+        );
+        if (picked != null) onChanged(picked.$1);
+      },
+    );
+  }
+}
+
+/// Three-way theme picker; switching plays the circular reveal from the tap.
+class _ThemePicker extends StatelessWidget {
+  const _ThemePicker({required this.value});
+  final ThemeMode value;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final pal = context.palette;
+    final items = [
+      (ThemeMode.system, l.themeSystem, Icons.brightness_auto_rounded),
+      (ThemeMode.light, l.themeLight, Icons.light_mode_rounded),
+      (ThemeMode.dark, l.themeDark, Icons.dark_mode_rounded),
+    ];
+    return Row(
+      children: [
+        for (final it in items)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+              child: Builder(
+                builder: (ctx) => GestureDetector(
+                  onTapUp: (d) {
+                    if (it.$1 != value) ThemeReveal.switchTo(ctx, it.$1, origin: d.globalPosition);
+                  },
+                  child: AnimatedContainer(
+                    duration: Motion.of(context, Motion.calmDuration),
+                    height: 76,
+                    decoration: BoxDecoration(
+                      color: pal.surface,
+                      borderRadius: BorderRadius.circular(Radii.card - 4),
+                      border: Border.all(color: it.$1 == value ? pal.textPrimary : pal.hairline, width: it.$1 == value ? 1.5 : 1),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        AnimatedRotation(
+                          turns: it.$1 == value ? 0 : -.12,
+                          duration: Motion.of(context, Motion.bounceDuration),
+                          curve: Motion.bounce,
+                          child: Icon(it.$3, color: it.$1 == value ? pal.textPrimary : pal.textMuted),
+                        ),
+                        const SizedBox(height: Space.xs + 2),
+                        Text(it.$2, style: context.text.labelMedium?.copyWith(color: it.$1 == value ? pal.textPrimary : pal.textSecondary)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}

@@ -1,0 +1,72 @@
+import 'package:share_plus/share_plus.dart';
+
+import '../../core/format.dart';
+import '../../domain/note.dart';
+
+/// Pure formatters (unit tested) + share helpers.
+abstract final class NoteExport {
+  static String plainText(Note n, {required String untitled, required String tasksLabel}) {
+    final b = StringBuffer()..writeln(n.title.isEmpty ? untitled : n.title);
+    if (n.summary.isNotEmpty) {
+      b
+        ..writeln()
+        ..writeln(n.summary);
+    }
+    if (n.tasks.isNotEmpty) {
+      b
+        ..writeln()
+        ..writeln('$tasksLabel:');
+      for (final t in n.tasks) {
+        b.writeln('${t.done ? '✓' : '•'} ${t.text}${t.due != null ? ' (${t.due})' : ''}');
+      }
+    }
+    if (n.transcript.isNotEmpty) {
+      b
+        ..writeln()
+        ..writeln(n.transcript);
+    }
+    return b.toString().trimRight();
+  }
+
+  static String markdown(Note n, {required String untitled, required String tasksLabel, required String transcriptLabel, required String summaryLabel}) {
+    final b = StringBuffer()
+      ..writeln('# ${n.title.isEmpty ? untitled : n.title}')
+      ..writeln()
+      ..writeln('*${n.createdAt.toIso8601String().substring(0, 16).replaceFirst('T', ' ')} · ${formatClock(n.duration)}*');
+    if (n.tags.isNotEmpty) b.writeln('\n${n.tags.map((t) => '#$t').join(' ')}');
+    if (n.summary.isNotEmpty) {
+      b
+        ..writeln('\n## $summaryLabel\n')
+        ..writeln(n.summary);
+    }
+    if (n.tasks.isNotEmpty) {
+      b.writeln('\n## $tasksLabel\n');
+      for (final t in n.tasks) {
+        b.writeln('- [${t.done ? 'x' : ' '}] ${t.text}${t.due != null ? ' _(${t.due})_' : ''}');
+      }
+    }
+    if (n.segments.isNotEmpty) {
+      b.writeln('\n## $transcriptLabel\n');
+      for (final s in n.segments) {
+        b.writeln('**[${formatClock(Duration(milliseconds: s.startMs))}]** ${s.text}\n');
+      }
+    }
+    return b.toString().trimRight();
+  }
+
+  static Future<void> shareText(String text, {String? subject}) =>
+      SharePlus.instance.share(ShareParams(text: text, subject: subject));
+
+  static Future<void> shareAudio(Note n, {String? title}) => SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(n.audioPath, mimeType: 'audio/wav')],
+          fileNameOverrides: ['${_safe(title ?? 'sada-note')}.wav'],
+          subject: title,
+        ),
+      );
+
+  static String _safe(String s) {
+    final t = s.replaceAll(RegExp(r'[\\/:*?"<>|\n]'), ' ').trim();
+    return t.isEmpty ? 'sada-note' : (t.length > 60 ? t.substring(0, 60) : t);
+  }
+}
