@@ -170,12 +170,20 @@ void main() {
     test('spoken tasks win over model tasks; the model fills in when there are none', () {
       const model = BrainOutput(title: 'Budget Call', summary: 's', tasks: [NoteTask(text: 'Email Sarah')], tags: ['budget'], engine: 'qwen');
       const spoken = BrainOutput(title: 't', summary: 'x', tasks: [NoteTask(text: 'Email Sarah by Friday'), NoteTask(text: 'Ask Omar for quotes')], tags: [], engine: 'heuristic');
-      final merged = preferSpokenTasks(model, spoken);
+      final merged = mergeWithSpoken(model, spoken);
       expect(merged.title, 'Budget Call');
       expect(merged.engine, 'qwen');
       expect(merged.tasks.map((t) => t.text), ['Email Sarah by Friday', 'Ask Omar for quotes']);
       const none = BrainOutput(title: 't', summary: 'x', tasks: [], tags: [], engine: 'heuristic');
-      expect(preferSpokenTasks(model, none).tasks.single.text, 'Email Sarah');
+      expect(mergeWithSpoken(model, none).tasks.single.text, 'Email Sarah');
+    });
+
+    test('a title that copies the instruction is dropped for the transcript title', () {
+      final out = BrainPrompt.parse('{"title":"3 to 7 words","summary":"ملخص","tasks":[],"tags":[]}', 'm')!;
+      expect(out.title, isEmpty);
+      const spoken = BrainOutput(title: 'ملاحظات سريعة بعد الاجتماع', summary: 'x', tasks: [], tags: [], engine: 'heuristic');
+      expect(mergeWithSpoken(out, spoken).title, 'ملاحظات سريعة بعد الاجتماع');
+      expect(BrainPrompt.parse('{"title":"Budget call with Sarah","summary":"s","tasks":[],"tags":[]}', 'm')!.title, 'Budget call with Sarah');
     });
 
     test('rejects broken or empty output', () {

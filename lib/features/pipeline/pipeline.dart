@@ -183,7 +183,7 @@ class Pipeline extends Notifier<PipelineState> {
     try {
       out = await engines.brain.think(note.transcript, language: note.language);
       if (out.engine != 'heuristic') {
-        out = preferSpokenTasks(out, await const HeuristicBrain().think(note.transcript, language: note.language));
+        out = mergeWithSpoken(out, await const HeuristicBrain().think(note.transcript, language: note.language));
       }
     } catch (e) {
       debugPrint('brain failed, using heuristic: $e');

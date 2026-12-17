@@ -19,9 +19,14 @@ class BrainOutput {
 /// invented one in Arabic, while the cue-phrase tasks were complete. The
 /// model keeps the title, summary and tags, and supplies tasks only when no
 /// cue phrase was found.
-BrainOutput preferSpokenTasks(BrainOutput model, BrainOutput spoken) => spoken.tasks.isEmpty
-    ? model
-    : BrainOutput(title: model.title, summary: model.summary, tasks: spoken.tasks, tags: model.tags, engine: model.engine);
+/// A model title that was rejected (empty) falls back to the transcript's.
+BrainOutput mergeWithSpoken(BrainOutput model, BrainOutput spoken) => BrainOutput(
+      title: model.title.isEmpty ? spoken.title : model.title,
+      summary: model.summary,
+      tasks: spoken.tasks.isEmpty ? model.tasks : spoken.tasks,
+      tags: model.tags,
+      engine: model.engine,
+    );
 
 /// Turns a transcript into a title, summary, tasks and tags.
 abstract interface class NoteBrain {
@@ -180,7 +185,7 @@ abstract final class BrainPrompt {
     return 'You turn a personal voice note into structured notes. '
         'Write everything in $lang. '
         'Use only facts from the transcript; never invent people, dates or tasks. '
-        'title: 3 to 7 words, no quotes. '
+        'title: a short headline naming what the note is about, no quotes. '
         'summary: 1 to 3 short sentences. '
         'tasks: concrete actions the speaker intends to do, each starting with a verb; empty list if none; '
         'due: the time words the speaker used, or null. '
@@ -229,6 +234,11 @@ abstract final class BrainPrompt {
   };
 
   /// Parses model output defensively. Returns null when unusable.
+  static final _echoesInstruction = RegExp(
+    r'\b\d+\s*(to|-)\s*\d+\s*words?\b|\bno quotes\b|\bshort headline\b|^(title|headline)$',
+    caseSensitive: false,
+  );
+
   static String _capital(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
   static BrainOutput? parse(String raw, String engine) {
@@ -238,7 +248,10 @@ abstract final class BrainPrompt {
     try {
       final j = jsonDecode(raw.substring(start, end + 1));
       if (j is! Map<String, dynamic>) return null;
-      final title = (j['title'] as String? ?? '').trim();
+      var title = (j['title'] as String? ?? '').trim();
+      // Small models sometimes copy the instruction instead of following it
+      // (Qwen3.5 0.8B titled an Arabic note "3 to 7 words").
+      if (_echoesInstruction.hasMatch(title)) title = '';
       final summary = (j['summary'] as String? ?? '').trim();
       if (title.isEmpty && summary.isEmpty) return null;
       final tasks = <NoteTask>[];
