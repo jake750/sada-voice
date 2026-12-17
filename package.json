@@ -1,0 +1,8 @@
+{
+  "name": "sada-voice-scripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "release": "node scripts/release.mjs"
+  }
+}
