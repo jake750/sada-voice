@@ -15,7 +15,7 @@ val keyProps = Properties().apply {
 
 android {
     namespace = "dev.fourat.sada"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -35,8 +35,6 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // llama.cpp ships arm64 + x86_64 only; x86_64 keeps the emulator working.
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     signingConfigs {

@@ -87,3 +87,19 @@ flutter:
         - asset: assets/fonts/IBMPlexMono-Regular.ttf
         - asset: assets/fonts/IBMPlexMono-Medium.ttf
           weight: 500
+
+# llamadart downloads prebuilt runtimes in its build hook. Ship only llama.cpp on CPU:
+# LiteRT-LM, Vulkan and WebGPU would add ~150 MB of native libraries the app never loads.
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_runtimes:
+        platforms:
+          android: llama_cpp
+          ios: llama_cpp
+      llamadart_native_backends:
+        platforms:
+          android:
+            backends: [cpu]
+          ios:
+            backends: [cpu]
