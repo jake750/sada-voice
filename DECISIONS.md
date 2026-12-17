@@ -75,6 +75,8 @@ Only arm64-v8a and x86_64 are built: llama.cpp ships no 32-bit builds, and x86_6
 - **Spoken tasks win:** Qwen3.5 0.8B wrote good titles and summaries but dropped one of three English tasks and
   invented one in Arabic. Tasks quoted from the transcript (cue phrases) are kept when any are found; the model's
   tasks are used only when none are. Title, summary and tags still come from the model.
+- **Copied instructions:** the same model titled an Arabic note "3 to 7 words", copied from the prompt. The prompt
+  now has no literal to copy, such titles are dropped, and the transcript's title is used instead.
 - **Late search model:** notes recorded before EmbeddingGemma was installed had no vectors. The pipeline now
   backfills them in its own queue (never two model calls at once), after new recordings.
 - **Search cutoff:** cosine scores of unrelated notes sit only a little below related ones, so an absolute threshold
