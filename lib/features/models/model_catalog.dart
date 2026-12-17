@@ -139,6 +139,7 @@ const modelCatalog = <ModelSpec>[
     id: 'embeddinggemma-2',
     kind: ModelKind.search,
     name: 'EmbeddingGemma 2',
+    license: 'Gemma terms',
     ramGb: 2,
     recommended: true,
     files: [

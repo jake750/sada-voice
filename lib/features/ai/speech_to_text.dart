@@ -137,8 +137,9 @@ class SherpaWhisperStt implements SpeechToText {
     vad.flush();
     drain();
 
-    // Very short notes can slip under the VAD; decode them whole.
-    if (chunks.isEmpty && samples.isNotEmpty && samples.length < rate * 28) {
+    // Very short notes can slip under the VAD; decode them whole, but only
+    // when there is sound at all: Whisper invents text for silence.
+    if (chunks.isEmpty && samples.length < rate * 28 && hasAudibleSound(samples, rate)) {
       final text = _decode(recognizer, samples, rate, (l) => lang = l);
       if (text.isNotEmpty) chunks.add((0, (samples.length * 1000 / rate).round(), text));
     }
@@ -167,7 +168,22 @@ String cleanWhisperText(String raw) {
   // Hallucinated sign-offs on silence.
   const junk = ['Thank you.', 'Thanks for watching!', 'شكرا لكم', 'ترجمة نانسي قنقر'];
   if (junk.contains(t)) return '';
+  // Output with no letters at all ("1/2\"", "...") is noise, not speech.
+  if (!RegExp(r'\p{L}', unicode: true).hasMatch(t)) return '';
   return t;
+}
+
+/// True when some 30 ms window is louder than a quiet room (RMS > 0.02).
+bool hasAudibleSound(Float32List samples, int rate, {double threshold = .02}) {
+  final w = (rate * .03).round();
+  for (var i = 0; i + w <= samples.length; i += w) {
+    var sum = 0.0;
+    for (var j = i; j < i + w; j++) {
+      sum += samples[j] * samples[j];
+    }
+    if (sum / w > threshold * threshold) return true;
+  }
+  return false;
 }
 
 class _Job {

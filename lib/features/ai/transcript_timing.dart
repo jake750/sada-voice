@@ -43,4 +43,17 @@ int wordAt(List<TranscriptWord> words, int positionMs) {
 TranscriptSegment retimeSegment(TranscriptSegment seg, String newText) =>
     seg.copyWith(text: newText.trim(), words: spreadWords(newText.trim(), seg.startMs, seg.endMs));
 
-String joinSegments(List<TranscriptSegment> segs) => segs.map((s) => s.text).where((t) => t.isNotEmpty).join(' ');
+/// Whisper chunks often end without punctuation; close the sentence before a
+/// chunk that starts with a capital so sentence-based steps still split.
+String joinSegments(List<TranscriptSegment> segs) {
+  final out = StringBuffer();
+  for (final t in segs.map((s) => s.text.trim()).where((t) => t.isNotEmpty)) {
+    if (out.isNotEmpty) {
+      final prev = out.toString();
+      final open = !RegExp(r'[.!?؟…،,:;]$').hasMatch(prev);
+      out.write(open && RegExp(r'^[A-Z]').hasMatch(t) ? '. ' : ' ');
+    }
+    out.write(t);
+  }
+  return out.toString();
+}

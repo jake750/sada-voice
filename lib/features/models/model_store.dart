@@ -51,6 +51,15 @@ class ModelStore {
   }
 
   /// Bytes already on disk for [spec] (finished files + partial downloads).
+  /// A download was started and not finished (a `.part` file is left).
+  /// Complete files shared with another model don't count.
+  Future<bool> hasPartial(ModelSpec spec) async {
+    for (final f in spec.files) {
+      if (await File('${pathOf(f)}.part').exists()) return true;
+    }
+    return false;
+  }
+
   Future<int> bytesOnDisk(ModelSpec spec) async {
     var n = 0;
     for (final f in spec.files) {

@@ -72,7 +72,7 @@ Requires Flutter 3.50 or newer.
 flutter pub get
 flutter test
 flutter run            # debug on a device or emulator (arm64 or x86_64)
-flutter build apk --target-platform android-arm64,android-x64   # release, signed with android/key.properties if present
+flutter build apk --split-per-abi --target-platform android-arm64,android-x64   # release, signed with android/key.properties if present
 ```
 
 Release builds run on GitHub Actions: `npm run release` bumps the version, and the `Release` workflow builds the signed APK and attaches it to `vX.Y.Z`.

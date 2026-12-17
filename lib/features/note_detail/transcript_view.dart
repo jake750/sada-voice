@@ -213,7 +213,7 @@ class _SegmentTileState extends State<_SegmentTile> {
         margin: const EdgeInsets.only(bottom: Space.xs),
         padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm + 2),
         decoration: BoxDecoration(
-          color: current ? p.accentSoft.withValues(alpha: .35) : Colors.transparent,
+          color: current ? p.accentSoft : Colors.transparent,
           borderRadius: BorderRadius.circular(Radii.control),
         ),
         child: Column(

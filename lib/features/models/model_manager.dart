@@ -37,8 +37,9 @@ class ModelManager extends Notifier<Map<String, ModelState>> {
 
   @override
   Map<String, ModelState> build() {
-    unawaited(refresh());
-    return {for (final m in modelCatalog) m.id: const ModelState(ModelPhase.absent)};
+    // refresh() reads `state`, which only exists once build() has returned.
+    unawaited(Future.microtask(refresh));
+    return {for (final m in modelCatalog) m.id: ModelState(ModelPhase.absent, total: m.bytes)};
   }
 
   Future<void> refresh() async {
@@ -52,8 +53,10 @@ class ModelManager extends Notifier<Map<String, ModelState>> {
       if (await _store.isInstalled(m)) {
         next[m.id] = ModelState(ModelPhase.installed, received: m.bytes, total: m.bytes);
       } else {
-        final onDisk = await _store.bytesOnDisk(m);
-        next[m.id] = ModelState(onDisk > 0 ? ModelPhase.paused : ModelPhase.absent, received: onDisk, total: m.bytes);
+        final partial = await _store.hasPartial(m);
+        next[m.id] = partial
+            ? ModelState(ModelPhase.paused, received: await _store.bytesOnDisk(m), total: m.bytes)
+            : ModelState(ModelPhase.absent, total: m.bytes);
       }
     }
     state = next;

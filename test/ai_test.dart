@@ -57,11 +57,46 @@ void main() {
     test('Whisper clean-up drops sound tags and silence hallucinations', () {
       expect(cleanWhisperText(' [Music]  hello   there '), 'hello there');
       expect(cleanWhisperText('Thank you.'), '');
+      expect(cleanWhisperText(' 1/2" '), '');
+      expect(cleanWhisperText('…'), '');
+      expect(cleanWhisperText('موعد 3 مساء'), 'موعد 3 مساء');
+    });
+
+    test('silence is not sent to Whisper', () {
+      expect(hasAudibleSound(Float32List(16000), 16000), isFalse);
+      final tone = Float32List.fromList(List.generate(16000, (i) => i.isEven ? .2 : -.2));
+      expect(hasAudibleSound(tone, 16000), isTrue);
     });
   });
 
   group('heuristic brain', () {
     const brain = HeuristicBrain();
+
+    test('the real emulator transcript gives clean tasks', () async {
+      final segs = [
+        const TranscriptSegment(startMs: 0, endMs: 3000, text: 'Quick notes from the budget call with Sarah', words: []),
+        const TranscriptSegment(startMs: 3000, endMs: 21000, text: "We agreed to keep the launch in March. But marketing needs another \$2,000 for the video. I need to email Sarah the revised budget by Friday. Don't forget to book the meeting room for Tuesday morning and ask Omar to send the supplier quotes before the weekend.", words: []),
+      ];
+      final text = joinSegments(segs);
+      expect(text, contains('Sarah. We agreed'));
+      final out = await brain.think(text);
+      expect(out.tasks.map((t) => t.text), [
+        'Email Sarah the revised budget by Friday',
+        'Book the meeting room for Tuesday morning and ask Omar to send the supplier quotes before the weekend',
+      ]);
+      expect(out.tasks.first.due, 'by Friday');
+    });
+
+    test('a bare verb is a task only at the start of a sentence', () async {
+      final out = await brain.think('Call the bank about the card. The call with the bank went fine.');
+      expect(out.tasks.single.text, 'Call the bank about the card');
+    });
+
+    test('Arabic lead-ins are dropped from the task', () async {
+      final out = await brain.think('كان يوما طويلا. يجب أن أرسل الملفات إلى أحمد قبل يوم الخميس.');
+      expect(out.tasks.single.text, 'أرسل الملفات إلى أحمد قبل يوم الخميس');
+      expect(out.tasks.single.due, 'الخميس');
+    });
 
     test('finds English tasks with their due words', () async {
       final out = await brain.think(
@@ -69,9 +104,9 @@ void main() {
         'We talked about the launch plan for a while. Don\'t forget to book the room for tomorrow.',
       );
       expect(out.engine, 'heuristic');
-      expect(out.tasks.map((t) => t.text).join('|'), contains('email Sara'));
-      expect(out.tasks.firstWhere((t) => t.text.contains('email')).due, contains('Friday'));
-      expect(out.tasks.any((t) => t.text.contains('book the room')), isTrue);
+      expect(out.tasks.map((t) => t.text).join('|'), contains('Email Sara the budget'));
+      expect(out.tasks.firstWhere((t) => t.text.contains('Email')).due, contains('Friday'));
+      expect(out.tasks.map((t) => t.text), contains('Book the room for tomorrow'));
       expect(out.title, isNotEmpty);
       expect(out.summary, isNotEmpty);
     });
@@ -116,7 +151,7 @@ void main() {
     });
 
     test('long transcripts keep the start and the end', () {
-      final long = 'a' * 5000 + 'MIDDLE' + 'b' * 5000 + 'THE END';
+      final long = '${'a' * 5000}MIDDLE${'b' * 5000}THE END';
       final prompt = BrainPrompt.user(long);
       expect(prompt.length, lessThan(BrainPrompt.maxTranscriptChars + 100));
       expect(prompt, contains('THE END'));

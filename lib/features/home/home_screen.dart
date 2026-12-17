@@ -356,7 +356,7 @@ class _EmptyState extends StatelessWidget {
                     width: 52,
                     height: 52,
                     decoration: BoxDecoration(color: p.raised, shape: BoxShape.circle),
-                    child: Icon(Icons.mic_none_rounded, color: p.textSecondary),
+                    child: Icon(Icons.graphic_eq_rounded, color: p.textSecondary),
                   ),
                 ],
               ),

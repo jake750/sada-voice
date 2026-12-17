@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
@@ -98,6 +99,11 @@ class _SadaAppState extends ConsumerState<SadaApp> with SingleTickerProviderStat
         GlobalWidgetsLocalizations.delegate,
       ],
       home: s.onboarded ? const HomeScreen() : const OnboardingScreen(),
+      // Screens without an app bar (onboarding, recording) still get clear system bars.
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: systemBars(Theme.of(context).brightness),
+        child: child!,
+      ),
     );
 
     return Directionality(

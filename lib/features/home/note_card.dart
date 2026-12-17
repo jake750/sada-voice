@@ -27,7 +27,8 @@ class NoteCard extends ConsumerWidget {
     final locale = Localizations.localeOf(context).languageCode;
     final busy = note.status.isBusy || note.status == NoteStatus.recording;
     final body = snippet ?? (note.summary.isNotEmpty ? note.summary : note.transcript);
-    final title = note.title.isNotEmpty ? note.title : (busy ? _statusText(l, ref) : l.untitled);
+    // While a note is processing the footer shows the step; the title stays put.
+    final title = note.title.isNotEmpty ? note.title : l.untitled;
     final textDir = note.transcript.isEmpty && note.title.isEmpty
         ? null
         : (note.isRtl ? TextDirection.rtl : TextDirection.ltr);
@@ -53,6 +54,10 @@ class NoteCard extends ConsumerWidget {
                   Expanded(
                     child: AnimatedSwitcher(
                       duration: Motion.of(context, Motion.calmDuration),
+                      layoutBuilder: (current, previous) => Stack(
+                        alignment: AlignmentDirectional.topStart,
+                        children: [...previous, ?current],
+                      ),
                       child: Text(
                         title,
                         key: ValueKey(title),
@@ -102,17 +107,6 @@ class NoteCard extends ConsumerWidget {
       ),
     );
   }
-
-  String _statusText(AppLocalizations l, WidgetRef ref) => switch (note.status) {
-        NoteStatus.recording => l.statusRecording,
-        NoteStatus.queued => l.statusQueued,
-        NoteStatus.transcribing => l.statusTranscribing(
-            ref.watch(pipelineProvider.select((s) => s.currentId == note.id ? (s.progress * 100).round() : 0)),
-          ),
-        NoteStatus.thinking => l.statusThinking,
-        NoteStatus.indexing => l.statusIndexing,
-        _ => l.untitled,
-      };
 }
 
 class _Footer extends ConsumerWidget {

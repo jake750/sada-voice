@@ -13,6 +13,11 @@ import 'package:sada/features/models/model_catalog.dart';
 import 'package:sada/features/models/model_store.dart';
 import 'package:sada/features/recorder/recorder_controller.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sada/app/providers.dart';
+import 'package:sada/features/models/model_manager.dart';
+import 'package:sada/features/pipeline/pipeline.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Note sample({String id = 'n1', NoteStatus status = NoteStatus.ready, DateTime? at, String? audioPath}) => Note(
       id: id,
@@ -193,6 +198,28 @@ void main() {
       expect(md, contains('- [x] Book room'));
       expect(md, contains('**[0:00]** email sara the budget'));
       expect(md, contains('#work #budget'));
+    });
+  });
+
+  group('app startup', () {
+    test('providers wire up like main() with no models installed', () async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = await NoteRepository.open(factory: databaseFactoryFfi, path: p.join(tmp.path, 'start.db'));
+      final container = ProviderContainer(
+        overrides: [
+          prefsProvider.overrideWithValue(await SharedPreferences.getInstance()),
+          repositoryProvider.overrideWithValue(repo),
+          appDirProvider.overrideWithValue(tmp),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(pipelineProvider.notifier).recover();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final models = container.read(modelManagerProvider);
+      expect(models.values.every((m) => m.phase == ModelPhase.absent), isTrue);
+      expect(container.read(enginesProvider).speech, isNull);
+      expect(container.read(enginesProvider).brain.id, 'heuristic');
+      await repo.close();
     });
   });
 }

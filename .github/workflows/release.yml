@@ -85,15 +85,15 @@ jobs:
 
       - run: flutter pub get
       # llama.cpp has no 32-bit build: arm64 for phones, x86_64 for emulators.
-      - run: flutter build apk --release --target-platform android-arm64,android-x64
+      # Split builds only: a universal APK would still carry sherpa-onnx's 32-bit libs without Flutter's.
       - run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
 
       - name: Collect files
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/Sada-$VERSION.apk"
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/Sada-$VERSION-arm64.apk"
-          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner verify --print-certs "dist/Sada-$VERSION.apk" | head -3
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk "dist/Sada-$VERSION-x86_64.apk"
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner verify --print-certs "dist/Sada-$VERSION-arm64.apk" | head -3
           ls -la dist
 
       - name: Publish release
@@ -101,6 +101,6 @@ jobs:
           tag="v$VERSION"
           if ! gh release view "$tag" > /dev/null 2>&1; then
             gh release create "$tag" --target "$GITHUB_SHA" --title "Sada $tag" \
-              --notes "Signed Android build. \`Sada-$VERSION-arm64.apk\` is smaller and fits almost every phone from 2017 on; \`Sada-$VERSION.apk\` also runs on x86_64 emulators."
+              --notes "Signed Android build. Install \`Sada-$VERSION-arm64.apk\` on a phone (any 64-bit Android 8+ device); \`Sada-$VERSION-x86_64.apk\` is for emulators."
           fi
           gh release upload "$tag" dist/*.apk --clobber

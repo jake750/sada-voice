@@ -34,8 +34,22 @@ class HeuristicBrain implements NoteBrain {
 
   // English + MSA + Maghrebi/Egyptian cue phrases that introduce an action.
   static final _taskCues = RegExp(
-    r"\b(i need to|i have to|i've got to|i must|i should|we need to|we should|remember to|don't forget to|dont forget to|remind me to|todo|to do|make sure to|let's|i'll|i will|call|email|buy|send|book|pay|finish|submit|schedule)\b"
+    r"\b(i need to|i have to|i've got to|i must|i should|we need to|we should|remember to|don't forget to|dont forget to|remind me to|todo|to do|make sure to|let's|i'll|i will)\b"
     r'|(لازم|لازمني|خاصني|خصني|يلزمني|يجب|ينبغي|لا تنس|ما تنساش|ماتنساش|متنساش|نسيت ما|تذكر|تفكر|نتفكر|باش ن|بش ن|هنعمل|حنعمل|عايز ا|عاوز ا|محتاج ا|اتصل|كلم|اشتري|نشري|نبعث|ابعث|ادفع|احجز|سجل)',
+    caseSensitive: false,
+  );
+
+  // Bare verbs only count as a task when they open the sentence ("Call the
+  // bank"), so "the budget call" or "an email from Sara" stay plain notes.
+  static final _imperative = RegExp(
+    r'^(?:(?:so|and|then|please|also|ok|okay)\s+)*(call|email|text|buy|send|book|pay|finish|submit|schedule|ask|check|order|pick up|reply)\b',
+    caseSensitive: false,
+  );
+
+  // Lead-ins dropped from a task so it reads as the action itself.
+  static final _leadIn = RegExp(
+    r"^(?:(?:so|and|then|also|ok|okay)\s+)*(?:i need to|i have to|i've got to|i must|i should|we need to|we should|remember to|don't forget to|dont forget to|remind me to|make sure to|please)\s+"
+    r'|^(?:و)?(?:لازم|لازمني|خاصني|خصني|يلزمني|يجب أن|يجب ان|ينبغي أن|لا تنس أن|لا تنسى أن|ما تنساش|ماتنساش|متنساش)\s+',
     caseSensitive: false,
   );
 
@@ -78,7 +92,7 @@ class HeuristicBrain implements NoteBrain {
 
     final tasks = <NoteTask>[];
     for (final s in sentences) {
-      if (_taskCues.hasMatch(s) && tasks.length < 8) {
+      if ((_taskCues.hasMatch(s) || _imperative.hasMatch(s)) && tasks.length < 8) {
         final due = _dueCues.firstMatch(s)?.group(0);
         tasks.add(NoteTask(text: _tidyTask(s), due: due));
       }
@@ -106,7 +120,8 @@ class HeuristicBrain implements NoteBrain {
       .where((w) => w.length > 1 && !_stop.contains(w));
 
   static String _tidyTask(String s) {
-    var t = s.replaceAll(RegExp(r'^(so|and|okay|ok|then|و|ثم|يعني)\s+', caseSensitive: false), '');
+    var t = s.replaceFirst(_leadIn, '');
+    t = t.replaceAll(RegExp(r'^(so|and|okay|ok|then|و|ثم|يعني)\s+', caseSensitive: false), '');
     t = t.replaceAll(RegExp(r'[.،,؛;]+$'), '');
     if (t.length > 140) t = '${t.substring(0, 137).trimRight()}…';
     return t.isEmpty ? s : t[0].toUpperCase() + t.substring(1);

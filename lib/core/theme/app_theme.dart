@@ -67,7 +67,7 @@ abstract final class AppTheme {
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: text.titleLarge,
-        systemOverlayStyle: b == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        systemOverlayStyle: systemBars(b),
       ),
       iconTheme: IconThemeData(color: p.textSecondary, size: 20),
       filledButtonTheme: FilledButtonThemeData(
@@ -206,3 +206,12 @@ class _SadaPageTransition extends PageTransitionsBuilder {
     );
   }
 }
+
+/// Edge-to-edge system bars: no scrim behind the status bar, icons that
+/// match the theme. Used by app bars and by screens without one.
+SystemUiOverlayStyle systemBars(Brightness b) => (b == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(
+      statusBarColor: const Color(0x00000000),
+      systemNavigationBarColor: const Color(0x00000000),
+      systemStatusBarContrastEnforced: false,
+      systemNavigationBarContrastEnforced: false,
+    );

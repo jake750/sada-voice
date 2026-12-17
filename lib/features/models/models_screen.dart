@@ -89,13 +89,21 @@ class ModelCard extends ConsumerWidget {
         children: [
           Row(
             children: [
-              Flexible(child: Text(spec.name, style: context.text.titleMedium)),
-              const SizedBox(width: Space.sm),
-              if (st.installed && inUse && selectable)
-                _Badge(text: l.inUse, color: p.success)
-              else if (spec.recommended && !st.installed)
-                _Badge(text: l.recommended, color: p.textSecondary),
-              const Spacer(),
+              Expanded(
+                child: Wrap(
+                  spacing: Space.sm,
+                  runSpacing: Space.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(spec.name, style: context.text.titleMedium),
+                    if (st.installed && inUse && selectable)
+                      _Badge(text: l.inUse, color: p.success)
+                    else if (spec.recommended && !st.installed)
+                      _Badge(text: l.recommended, color: p.textSecondary),
+                  ],
+                ),
+              ),
+              const SizedBox(width: Space.md),
               Text(formatBytes(spec.bytes), style: context.text.labelMedium?.merge(monoFigures)),
             ],
           ),
