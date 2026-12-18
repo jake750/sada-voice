@@ -53,6 +53,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The NDK, the SDK packages and the native builds don't fit next to the
+      # runner's preinstalled toolchains ("No space left on device").
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /usr/local/share/powershell /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force > /dev/null || true
+          df -h /
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -91,6 +100,10 @@ jobs:
       # llama.cpp has no 32-bit build: arm64 for phones, x86_64 for emulators.
       # Split builds only: a universal APK would still carry sherpa-onnx's 32-bit libs without Flutter's.
       - run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
+
+      - name: Disk space after the build
+        if: always()
+        run: df -h /
 
       - name: Collect files
         run: |
