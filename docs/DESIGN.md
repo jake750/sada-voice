@@ -25,7 +25,7 @@ Mistakes the good ones avoid and we avoid too: no account wall before the first 
 - Neutrals: warm ink ramp. Light: paper `#F6F4EF`, surface `#FFFFFF`, raised `#EFECE5`, text `#1B1A17 / #5C5850 / #6E6A61`. Dark: `#121211`, `#1A1918`, `#232220`, text `#EDEBE6 / #A8A39A / #8E8980`.
 - Accent: ember `#E0532F` (record, primary action, active word). On light text use `#B23E1F` (contrast ≥ 4.5:1).
 - Semantic: done green `#35784C`, error `#BC3F2C` toned to the palette.
-- Type: IBM Plex Sans Arabic (Latin + Arabic in one family), IBM Plex Mono for timers and durations (tabular). Weights 400/500, 600 only for the record timer.
+- Type: IBM Plex Sans Arabic (Latin + Arabic in one family), IBM Plex Mono for timers and durations (tabular). Weights 400/500. The 600 file ships for the phone's "bold text" setting, which would otherwise be drawn as a smeared 500.
 - Spacing: 4 pt grid; page edges 20, cards 16–20 padding, list gap 12.
 - Radius: controls 12, cards 20, sheets 28. Nested radii respected.
 

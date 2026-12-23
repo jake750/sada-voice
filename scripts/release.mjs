@@ -28,17 +28,18 @@ else if (bump === 'patch') pat += 1;
 else throw new Error(`Unknown bump "${bump}"`);
 const next = `${maj}.${min}.${pat}`;
 const out = src.replace(m[0], `version: ${next}+${build + 1}`);
-writeFileSync(file, out);
 
 // The About row shows the version too.
 const settings = 'lib/features/settings/settings_screen.dart';
 const s = readFileSync(settings, 'utf8');
 const s2 = s.replace(/l\.version\('\d+\.\d+\.\d+'\)/, `l.version('${next}')`);
 if (s2 === s && !s.includes(`l.version('${next}')`)) throw new Error('version string not found in settings_screen.dart');
-writeFileSync(settings, s2);
 
 console.log(`Version ${m[1]}.${m[2]}.${m[3]}+${m[4]} -> ${next}+${build + 1}`);
+// Nothing is written before this line: a dry run used to change both files.
 if (dry) process.exit(0);
+writeFileSync(file, out);
+writeFileSync(settings, s2);
 git('commit', '-q', '-am', `Release v${next}`);
 git('push', '-q', 'origin', 'HEAD:main');
 console.log(`Pushed. CI builds and publishes v${next}.`);
