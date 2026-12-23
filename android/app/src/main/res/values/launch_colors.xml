@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's own background (lib/core/theme/tokens.dart), so opening it
+     doesn't flash white or black first. -->
+<resources>
+    <color name="launch_canvas">#FFF6F4EF</color>
+</resources>

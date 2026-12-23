@@ -11,7 +11,7 @@
     <!-- Only used to download the on-device models the user picks. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="Sada"
+        android:label="@string/app_name"
         android:allowBackup="false"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

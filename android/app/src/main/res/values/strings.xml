@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">Sada</string>
     <string name="widget_label">Record</string>
     <string name="widget_description">Start a voice note in one tap</string>
 </resources>

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">صدى</string>
     <string name="widget_label">تسجيل</string>
     <string name="widget_description">ابدأ ملاحظة صوتية بلمسة واحدة</string>
 </resources>
