@@ -1,35 +1,25 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sada/app/providers.dart';
+import 'package:sada/core/format.dart';
 import 'package:sada/core/theme/app_theme.dart';
 import 'package:sada/domain/note.dart';
+import 'package:sada/features/ai/transcript_timing.dart';
 import 'package:sada/features/home/home_screen.dart';
 import 'package:sada/features/home/note_card.dart';
-import 'package:sada/features/models/model_catalog.dart';
 import 'package:sada/features/models/model_manager.dart';
 import 'package:sada/features/models/models_screen.dart';
+import 'package:sada/features/note_detail/audio_controller.dart';
+import 'package:sada/features/note_detail/note_detail_screen.dart';
+import 'package:sada/features/onboarding/onboarding_screen.dart';
 import 'package:sada/features/settings/settings_screen.dart';
 import 'package:sada/l10n/gen/app_localizations.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-class _FakeNotes extends NotesController {
-  _FakeNotes(this.notes);
-  final List<Note> notes;
-  @override
-  Future<List<Note>> build() async => notes;
-}
-
-class _FakeModels extends ModelManager {
-  _FakeModels(this.states);
-  final Map<String, ModelState> states;
-  @override
-  Map<String, ModelState> build() => {
-        for (final m in modelCatalog) m.id: states[m.id] ?? ModelState(ModelPhase.absent, total: m.bytes),
-      };
-}
+import 'support/fakes.dart';
 
 Note _note(String id, {String title = '', NoteStatus status = NoteStatus.ready, String summary = '', List<NoteTask> tasks = const [], List<String> tags = const []}) => Note(
       id: id,
@@ -51,16 +41,22 @@ Future<void> _pump(
   Map<String, ModelState> models = const {},
   Locale locale = const Locale('en'),
   ThemeMode mode = ThemeMode.light,
+  double textScale = 1,
+  bool audioFailed = false,
 }) async {
-  SharedPreferences.setMockInitialValues({'onboarded': true});
-  final prefs = await SharedPreferences.getInstance();
+  final prefs = await usedPrefs();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         prefsProvider.overrideWithValue(prefs),
         appDirProvider.overrideWithValue(Directory.systemTemp),
-        notesProvider.overrideWith(() => _FakeNotes(notes)),
-        modelManagerProvider.overrideWith(() => _FakeModels(models)),
+        repositoryProvider.overrideWithValue(FakeRepository(notes)),
+        notesProvider.overrideWith(() => FakeNotes(notes)),
+        modelManagerProvider.overrideWith(() => FakeModels(models)),
+        noteAudioFactoryProvider.overrideWithValue(
+          (path, {double initialSpeed = 1, void Function(double)? onSpeed}) =>
+              FakeNoteAudio(path, initialSpeed: initialSpeed, onSpeed: onSpeed, failed: audioFailed),
+        ),
       ],
       child: MaterialApp(
         theme: AppTheme.light(),
@@ -69,15 +65,51 @@ Future<void> _pump(
         locale: locale,
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
+        builder: (context, app) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: app!,
+        ),
         home: child,
       ),
     ),
   );
-  // Looping echo rings never settle; pump enough for entrances to finish.
+  await _frames(tester);
+}
+
+/// Looping echo rings never settle; pump enough for entrances to finish.
+Future<void> _frames(WidgetTester tester) async {
   for (var i = 0; i < 12; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
+
+/// A finished note with everything the note screen can show.
+Note _full({String locale = 'en', String? engine = 'qwen3.5-0.8b'}) {
+  final lines = locale == 'ar'
+      ? ['اتفقنا على إبقاء الميزانية كما هي', 'يجب أن أرسل العقد إلى سارة يوم الجمعة']
+      : ['We agreed to keep the budget as it is', 'I need to send Sarah the contract by Friday'];
+  return Note(
+    id: 'full',
+    createdAt: DateTime.now(),
+    audioPath: '/x.wav',
+    title: locale == 'ar' ? 'اجتماع الميزانية' : 'Budget meeting',
+    durationMs: 8000,
+    language: locale,
+    transcript: lines.join('\n'),
+    segments: [
+      for (final (i, t) in lines.indexed)
+        TranscriptSegment(startMs: i * 4000, endMs: (i + 1) * 4000, text: t, words: spreadWords(t, i * 4000, (i + 1) * 4000)),
+    ],
+    summary: lines.first,
+    tasks: [NoteTask(text: lines.last, due: locale == 'ar' ? 'الجمعة' : 'Friday')],
+    tags: const ['work', 'budget'],
+    status: NoteStatus.ready,
+    brainEngine: engine,
+    peaks: const [.2, .8, .5, .9, .3],
+  );
+}
+
+const _whisper = {'whisper-base': ModelState(ModelPhase.installed, received: 1, total: 1)};
 
 void main() {
   testWidgets('first run: empty state, setup banner and record button', (tester) async {
@@ -161,5 +193,139 @@ void main() {
     expect(find.text('Appearance'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Privacy'), 200);
     expect(find.textContaining('never leave this phone'), findsOneWidget);
+  });
+
+  group('home', () {
+    testWidgets('back leaves the search before it leaves the app', (tester) async {
+      await _pump(tester, const HomeScreen(), notes: [_note('a', title: 'Budget call'), _note('b', title: 'Groceries')], models: _whisper);
+      await tester.enterText(find.byType(TextField), 'budget');
+      await _frames(tester);
+      expect(find.text('Groceries'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await _frames(tester);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.text('Groceries'), findsOneWidget);
+    });
+
+    testWidgets('a tag that no note has any more lets go of the list', (tester) async {
+      final a = _note('a', title: 'Budget call', tags: const ['work']);
+      final b = _note('b', title: 'Groceries');
+      await _pump(tester, const HomeScreen(), notes: [a, b], models: _whisper);
+      final chip = find.descendant(of: find.byType(ListView), matching: find.text(hashTag('work')));
+      await tester.tap(chip);
+      await _frames(tester);
+      expect(find.text('Groceries'), findsNothing);
+
+      final c = ProviderScope.containerOf(tester.element(find.byType(HomeScreen)));
+      (c.read(notesProvider.notifier) as FakeNotes).replace([b]);
+      await _frames(tester);
+      expect(find.text('Groceries'), findsOneWidget);
+    });
+
+    testWidgets('no open tasks is said as such, not as a failed search', (tester) async {
+      await _pump(tester, const HomeScreen(), notes: [_note('a', title: 'Budget call')], models: _whisper);
+      await tester.tap(find.text('Open tasks'));
+      await _frames(tester);
+      expect(find.text('No open tasks'), findsOneWidget);
+      expect(find.textContaining('Nothing matches'), findsNothing);
+    });
+  });
+
+  group('note screen', () {
+    testWidgets('shows the summary, ticks a task and names the model', (tester) async {
+      await _pump(tester, const NoteDetailScreen(noteId: 'full'), notes: [_full()], models: _whisper);
+      expect(find.text('We agreed to keep the budget as it is'), findsOneWidget);
+      expect(find.text('Written on this phone by Qwen3.5 0.8B'), findsOneWidget);
+      final task = find.text('I need to send Sarah the contract by Friday');
+      await tester.ensureVisible(task);
+      await tester.pump();
+      await tester.tap(task);
+      await tester.pump();
+      final c = ProviderScope.containerOf(tester.element(find.byType(NoteDetailScreen)));
+      expect((c.read(repositoryProvider) as FakeRepository).ticked, [(0, true)]);
+    });
+
+    testWidgets('opened from a search it finds the words in the transcript', (tester) async {
+      await _pump(tester, const NoteDetailScreen(noteId: 'full', query: 'budget'), notes: [_full()], models: _whisper);
+      expect(find.text('1 match'), findsOneWidget);
+    });
+
+    testWidgets('"Add model" is offered only when there is none', (tester) async {
+      await _pump(tester, const NoteDetailScreen(noteId: 'full'), notes: [_full(engine: 'heuristic')], models: _whisper);
+      expect(find.text('Add model'), findsOneWidget);
+    });
+
+    testWidgets('a recording that cannot be opened says so', (tester) async {
+      await _pump(tester, const NoteDetailScreen(noteId: 'full'), notes: [_full()], models: _whisper, audioFailed: true);
+      expect(find.text('Couldn’t open the audio of this note.'), findsOneWidget);
+      expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+    });
+  });
+
+  testWidgets('removing a model asks first', (tester) async {
+    await _pump(tester, const ModelsScreen(), models: _whisper);
+    final c = ProviderScope.containerOf(tester.element(find.byType(ModelsScreen)));
+    final models = c.read(modelManagerProvider.notifier) as FakeModels;
+    await tester.tap(find.text('Remove'));
+    await _frames(tester);
+    expect(find.text('Remove Whisper Base?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await _frames(tester);
+    expect(models.deleted, isEmpty);
+
+    await tester.tap(find.text('Remove'));
+    await _frames(tester);
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Remove')));
+    await _frames(tester);
+    expect(models.deleted, ['whisper-base']);
+  });
+
+  testWidgets('tapping Start twice opens one home screen', (tester) async {
+    // The phone grants what is asked.
+    const permissions = MethodChannel('flutter.baseflow.com/permissions/methods');
+    var asked = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(permissions, (call) async {
+      asked++;
+      return {for (final p in call.arguments as List<Object?>) p: 1};
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(permissions, null));
+    await _pump(tester, const OnboardingScreen());
+    await tester.ensureVisible(find.text('Start'));
+    await tester.pump();
+    await tester.tap(find.text('Start'));
+    await tester.tap(find.text('Start'));
+    await _frames(tester);
+    expect(find.byType(HomeScreen, skipOffstage: false), findsOneWidget);
+    expect(asked, 1);
+  });
+
+  // Nothing may run off its place: an overflow fails the test on its own.
+  group('every screen fits', () {
+    setUpAll(loadAppFonts);
+    for (final locale in ['en', 'ar']) {
+      for (final (mode, scale) in [(ThemeMode.light, 2.0), (ThemeMode.dark, 1.0)]) {
+        for (final (name, screen) in <(String, Widget)>[
+          ('home', const HomeScreen()),
+          ('note', const NoteDetailScreen(noteId: 'full')),
+          ('transcript', const NoteDetailScreen(noteId: 'full', query: 'a')),
+          ('models', const ModelsScreen()),
+          ('settings', const SettingsScreen()),
+          ('onboarding', const OnboardingScreen()),
+        ]) {
+          testWidgets('$name, $locale, ${mode.name}, text ×$scale', (tester) async {
+            tester.view.physicalSize = const Size(360, 640);
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            await _pump(tester, screen, notes: [_full(locale: locale)], models: _whisper, locale: Locale(locale), mode: mode, textScale: scale);
+            final page = find.byType(Scrollable).first;
+            for (var i = 0; i < 4; i++) {
+              await tester.drag(page, const Offset(0, -400), warnIfMissed: false);
+              await tester.pump(const Duration(milliseconds: 300));
+            }
+            expect(tester.takeException(), isNull);
+          });
+        }
+      }
+    }
   });
 }

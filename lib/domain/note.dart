@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-/// Where a note is in the on-device pipeline.
 /// Error codes a note can carry. The note screen explains each one.
 abstract final class NoteErrors {
   static const transcribe = 'transcribe';
+
+  /// Transcribing it again didn't work out. It kept the text it had.
+  static const redoFailed = 'redo-failed';
   static const audioMissing = 'audio-missing';
   static const noSpeech = 'no-speech';
 
@@ -17,6 +19,7 @@ abstract final class NoteErrors {
   static const modelCrash = 'model-crash';
 }
 
+/// Where a note is in the on-device pipeline.
 enum NoteStatus {
   recording,
   queued,
@@ -140,11 +143,17 @@ class Note {
   /// killed mid-step (out of memory) leaves this up; see recoverInterrupted.
   final int attempts;
 
-  bool get isRtl => language == 'ar' || _arabic.hasMatch(transcript.isEmpty ? title : transcript);
+  /// The language the note is in says it. Without one, its first letter does:
+  /// one Arabic name in an English note used to turn the whole note around.
+  bool get isRtl => switch (language) {
+        'ar' || 'fa' || 'ur' || 'he' => true,
+        null || '' => _startsArabic.hasMatch(transcript.isEmpty ? title : transcript),
+        _ => false,
+      };
   int get openTasks => tasks.where((t) => !t.done).length;
   Duration get duration => Duration(milliseconds: durationMs);
 
-  static final _arabic = RegExp(r'[؀-ۿ]');
+  static final _startsArabic = RegExp(r'^[^\p{L}]*[؀-ۿ]', unicode: true);
 
   Note copyWith({
     String? title,
@@ -221,21 +230,28 @@ class Note {
       durationMs: (r['duration_ms'] as int?) ?? 0,
       language: r['language'] as String?,
       transcript: (r['transcript'] as String?) ?? '',
-      segments: ((jsonDecode((r['segments_json'] as String?) ?? '[]')) as List)
-          .map((s) => TranscriptSegment.fromJson(s as Map<String, dynamic>))
-          .toList(),
+      segments: _readList(r['segments_json'], (s) => TranscriptSegment.fromJson(s! as Map<String, dynamic>)),
       summary: (r['summary'] as String?) ?? '',
-      tasks: ((jsonDecode((r['tasks_json'] as String?) ?? '[]')) as List)
-          .map((t) => NoteTask.fromJson(t as Map<String, dynamic>))
-          .toList(),
+      tasks: _readList(r['tasks_json'], (t) => NoteTask.fromJson(t! as Map<String, dynamic>)),
       tags: tags.isEmpty ? const [] : tags.split('\u001f'),
       status: NoteStatus.parse((r['status'] as String?) ?? 'failed'),
       error: r['error'] as String?,
       brainEngine: r['brain_engine'] as String?,
-      embedding: emb == null || emb.isEmpty ? null : Float32List.view(Uint8List.fromList(emb).buffer),
-      peaks: ((jsonDecode((r['peaks_json'] as String?) ?? '[]')) as List).map((e) => (e as num).toDouble()).toList(),
+      embedding: emb == null || emb.isEmpty || emb.length % 4 != 0 ? null : Float32List.view(Uint8List.fromList(emb).buffer),
+      peaks: _readList(r['peaks_json'], (e) => (e! as num).toDouble()),
       titleByUser: (r['title_by_user'] as int? ?? 0) == 1,
       attempts: r['attempts'] as int? ?? 0,
     );
+  }
+
+  /// A JSON list column. An unreadable one counts as empty: one damaged note
+  /// must not stop every other note from being listed.
+  static List<T> _readList<T>(Object? json, T Function(Object? item) read) {
+    if (json == null || json == '[]') return const [];
+    try {
+      return [for (final item in jsonDecode(json as String) as List) read(item)];
+    } catch (_) {
+      return const [];
+    }
   }
 }

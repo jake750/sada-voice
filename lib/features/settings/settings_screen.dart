@@ -10,6 +10,7 @@ import '../../core/format.dart';
 import '../../core/theme/motion.dart';
 import '../../core/theme/tokens.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../export/export.dart';
 import '../models/model_catalog.dart';
 import '../models/models_screen.dart';
 import '../pipeline/pipeline.dart';
@@ -41,7 +42,14 @@ class SettingsScreen extends ConsumerWidget {
     final s = ref.watch(settingsProvider);
     final c = ref.read(settingsProvider.notifier);
     final storage = ref.watch(_storageProvider).value;
-    final brainInstalled = ref.watch(modelManagerProvider.select((m) => {for (final e in m.entries) if (e.value.installed) e.key}));
+    // As text: a new set is never equal to the last one, so the whole screen
+    // was built again on every tick of a download.
+    final installed = ref
+        .watch(modelManagerProvider.select((m) => [for (final e in m.entries) if (e.value.installed) e.key].join(',')))
+        .split(',')
+        .toSet();
+    // What is really used, which can be another model than the one picked.
+    final brainInUse = modelInUse(ModelKind.brain, s.brainModelId, installed.contains);
 
     return Scaffold(
       appBar: AppBar(title: Text(l.settingsTitle)),
@@ -70,12 +78,12 @@ class SettingsScreen extends ConsumerWidget {
           ),
           _ChoiceTile<String>(
             title: l.kindBrain,
-            subtitle: s.brainModelId != 'off' && !brainInstalled.contains(s.brainModelId) ? l.brainNotDownloaded : null,
-            value: s.brainModelId,
+            subtitle: s.brainModelId != 'off' && brainInUse == null ? l.brainNotDownloaded : null,
+            value: brainInUse ?? s.brainModelId,
             options: {
               'off': l.brainOff,
               for (final m in modelsOf(ModelKind.brain))
-                if (brainInstalled.contains(m.id) || m.id == s.brainModelId) m.id: m.name,
+                if (installed.contains(m.id) || (m.id == s.brainModelId && brainInUse == null)) m.id: m.name,
             },
             onChanged: (v) => c.setBrainModel(v ?? 'off'),
           ),
@@ -130,14 +138,24 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                 ),
               );
-              if (ok == true) {
-                ref.read(pipelineProvider.notifier).cancelAll();
+              if (ok != true || !context.mounted) return;
+              ref.read(pipelineProvider.notifier).cancelAll();
+              try {
                 await ref.read(repositoryProvider).deleteAll();
+              } on FileSystemException {
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.deleteFailed)));
               }
+              await NoteExport.clearSharedAudio();
             },
           ),
           _Section(l.about),
-          ListTile(title: Text('${l.appName} · صدى'), subtitle: Text(l.version('1.0.0'))),
+          // Both names in English; in Arabic they are the same word.
+          ListTile(title: Text(l.appName == 'صدى' ? l.appName : '${l.appName} · صدى'), subtitle: Text(l.version('1.0.0'))),
+          ListTile(
+            title: Text(MaterialLocalizations.of(context).viewLicensesButtonLabel),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => showLicensePage(context: context, applicationName: l.appName),
+          ),
         ],
       ),
     );
@@ -151,7 +169,7 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(Space.page, Space.xxl, Space.page, Space.sm),
-        child: Text(text, style: context.text.labelMedium),
+        child: Semantics(header: true, child: Text(text, style: context.text.labelMedium)),
       );
 }
 
@@ -174,10 +192,12 @@ class _ChoiceTile<T> extends StatelessWidget {
       onTap: () async {
         final picked = await showModalBottomSheet<(T,)>(
           context: context,
+          isScrollControlled: true,
           builder: (ctx) => SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            // Scrolls when a large text size makes the choices taller than
+            // the phone.
+            child: ListView(
+              shrinkWrap: true,
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.sm),
@@ -186,6 +206,8 @@ class _ChoiceTile<T> extends StatelessWidget {
                 for (final e in options.entries)
                   ListTile(
                     title: Text(e.value),
+                    selected: e.key == value,
+                    selectedColor: pal.textPrimary,
                     trailing: e.key == value ? Icon(Icons.check_rounded, color: pal.accentInk) : null,
                     onTap: () => Navigator.pop(ctx, (e.key,)),
                   ),
@@ -221,30 +243,37 @@ class _ThemePicker extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: Space.xs),
               child: Builder(
-                builder: (ctx) => GestureDetector(
-                  onTapUp: (d) {
-                    if (it.$1 != value) ThemeReveal.switchTo(ctx, it.$1, origin: d.globalPosition);
-                  },
-                  child: AnimatedContainer(
-                    duration: Motion.of(context, Motion.calmDuration),
-                    height: 76,
-                    decoration: BoxDecoration(
-                      color: pal.surface,
-                      borderRadius: BorderRadius.circular(Radii.card - 4),
-                      border: Border.all(color: it.$1 == value ? pal.textPrimary : pal.hairline, width: it.$1 == value ? 1.5 : 1),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        AnimatedRotation(
-                          turns: it.$1 == value ? 0 : -.12,
-                          duration: Motion.of(context, Motion.bounceDuration),
-                          curve: Motion.bounce,
-                          child: Icon(it.$3, color: it.$1 == value ? pal.textPrimary : pal.textMuted),
+                builder: (ctx) => MergeSemantics(
+                  child: Semantics(
+                    button: true,
+                    selected: it.$1 == value,
+                    child: GestureDetector(
+                      onTapUp: (d) {
+                        if (it.$1 != value) ThemeReveal.switchTo(ctx, it.$1, origin: d.globalPosition);
+                      },
+                      child: AnimatedContainer(
+                        duration: Motion.of(context, Motion.calmDuration),
+                        // 76 at the normal text size; grows with it.
+                        height: 58 + MediaQuery.textScalerOf(context).scale(13) * 1.4,
+                        decoration: BoxDecoration(
+                          color: pal.surface,
+                          borderRadius: BorderRadius.circular(Radii.card - 4),
+                          border: Border.all(color: it.$1 == value ? pal.textPrimary : pal.hairline, width: it.$1 == value ? 1.5 : 1),
                         ),
-                        const SizedBox(height: Space.xs + 2),
-                        Text(it.$2, style: context.text.labelMedium?.copyWith(color: it.$1 == value ? pal.textPrimary : pal.textSecondary)),
-                      ],
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            AnimatedRotation(
+                              turns: it.$1 == value ? 0 : -.12,
+                              duration: Motion.of(context, Motion.bounceDuration),
+                              curve: Motion.bounce,
+                              child: Icon(it.$3, color: it.$1 == value ? pal.textPrimary : pal.textMuted),
+                            ),
+                            const SizedBox(height: Space.xs + 2),
+                            Text(it.$2, style: context.text.labelMedium?.copyWith(color: it.$1 == value ? pal.textPrimary : pal.textSecondary)),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),

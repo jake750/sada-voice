@@ -18,6 +18,17 @@ import 'providers.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
+const sadaLocalizations = <LocalizationsDelegate<dynamic>>[
+  AppLocalizations.delegate,
+  GlobalMaterialLocalizations.delegate,
+  GlobalWidgetsLocalizations.delegate,
+];
+
+// Built once: the app rebuilds on every settings change, and a new theme
+// object makes every widget that uses it rebuild too.
+final _light = AppTheme.light();
+final _dark = AppTheme.dark();
+
 class SadaApp extends ConsumerStatefulWidget {
   const SadaApp({super.key});
 
@@ -29,6 +40,7 @@ class _SadaAppState extends ConsumerState<SadaApp> with SingleTickerProviderStat
   final _boundary = GlobalKey();
   late final _reveal = AnimationController(vsync: this, duration: const Duration(milliseconds: 560));
   ui.Image? _snapshot;
+  bool _switching = false;
   Offset _origin = Offset.zero;
   StreamSubscription<Uri?>? _widgetSub;
 
@@ -68,21 +80,31 @@ class _SadaAppState extends ConsumerState<SadaApp> with SingleTickerProviderStat
     final settings = ref.read(settingsProvider.notifier);
     final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final boundary = _boundary.currentContext?.findRenderObject() as RenderRepaintBoundary?;
-    if (reduced || boundary == null || _reveal.isAnimating) {
+    // Also while the picture is being taken: a second tap then would leave
+    // the first picture behind in memory.
+    if (reduced || boundary == null || _switching) {
       settings.setTheme(mode);
       return;
     }
-    final dpr = View.of(context).devicePixelRatio;
-    final image = await boundary.toImage(pixelRatio: dpr);
-    setState(() {
-      _snapshot = image;
-      _origin = origin;
-    });
-    settings.setTheme(mode);
-    await _reveal.forward(from: 0);
-    final old = _snapshot;
-    setState(() => _snapshot = null);
-    old?.dispose();
+    _switching = true;
+    ui.Image? old;
+    try {
+      old = await boundary.toImage(pixelRatio: View.of(context).devicePixelRatio);
+      if (!mounted) return;
+      setState(() {
+        _snapshot = old;
+        _origin = origin;
+      });
+      settings.setTheme(mode);
+      await _reveal.forward(from: 0);
+    } catch (_) {
+      // No picture of the old frame: the theme still has to change.
+      if (mounted) settings.setTheme(mode);
+    } finally {
+      _switching = false;
+      if (mounted && _snapshot != null) setState(() => _snapshot = null);
+      old?.dispose();
+    }
   }
 
   @override
@@ -93,17 +115,13 @@ class _SadaAppState extends ConsumerState<SadaApp> with SingleTickerProviderStat
       navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       onGenerateTitle: (c) => AppLocalizations.of(c).appName,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      theme: _light,
+      darkTheme: _dark,
       themeMode: s.themeMode,
       themeAnimationDuration: _snapshot != null ? Duration.zero : const Duration(milliseconds: 240),
       locale: s.localeCode == null ? null : Locale(s.localeCode!),
       supportedLocales: AppLocalizations.supportedLocales,
-      localizationsDelegates: const [
-        AppLocalizations.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-      ],
+      localizationsDelegates: sadaLocalizations,
       home: s.onboarded ? const HomeScreen() : const OnboardingScreen(),
       // Screens without an app bar (onboarding, recording) still get clear system bars.
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(

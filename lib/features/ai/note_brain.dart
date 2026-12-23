@@ -14,14 +14,18 @@ class BrainOutput {
   final String engine;
 }
 
+/// The most tasks kept for one note. It was eight, and a long meeting lost
+/// the rest without a word.
+const maxTasks = 20;
+
 /// Tasks quoted from what was said come first: on the emulator Qwen3.5 0.8B
 /// dropped one of three tasks in English and invented one in Arabic, while
 /// the cue-phrase tasks were complete. The model's tasks are added when they
 /// are new (not the same action in other words) and grounded (most of their
 /// words were actually said), so one stray cue phrase can't wipe out a good
 /// model list and an invented task can't slip in. The model keeps the title,
-/// summary and tags; a rejected (empty) model title falls back to the
-/// transcript's.
+/// summary and tags; an empty (or rejected) title or summary falls back to
+/// the one made from the transcript.
 BrainOutput mergeWithSpoken(BrainOutput model, BrainOutput spoken, {required String transcript}) {
   final said = _contentWords(transcript).toSet();
   final tasks = [...spoken.tasks];
@@ -30,11 +34,11 @@ BrainOutput mergeWithSpoken(BrainOutput model, BrainOutput spoken, {required Str
     if (words.isEmpty) continue;
     final grounded = words.where(said.contains).length / words.length >= .5;
     final dupe = tasks.any((s) => _overlap(words, _contentWords(s.text).toSet()) >= .5);
-    if (grounded && !dupe && tasks.length < 8) tasks.add(t);
+    if (grounded && !dupe && tasks.length < maxTasks) tasks.add(t);
   }
   return BrainOutput(
     title: model.title.isEmpty ? spoken.title : model.title,
-    summary: model.summary,
+    summary: model.summary.isEmpty ? spoken.summary : model.summary,
     tasks: tasks,
     tags: model.tags,
     engine: model.engine,
@@ -134,32 +138,20 @@ class HeuristicBrain implements NoteBrain {
     if (text.isEmpty) {
       return const BrainOutput(title: '', summary: '', tasks: [], tags: [], engine: 'heuristic');
     }
-    final sentences = [
-      for (final s in text.split(_sentenceSplit))
-        ...(s.split(RegExp(r'\s+')).length > 18 ? s.split(_softBreak) : [s]),
-    ].map((s) => s.trim()).where((s) => s.length > 2).toList();
-    final freq = <String, int>{};
-    for (final w in _words(text)) {
-      freq[w] = (freq[w] ?? 0) + 1;
-    }
-
-    double score(String s) {
-      final ws = _words(s).toList();
-      if (ws.isEmpty) return 0;
-      final sum = ws.fold<int>(0, (a, w) => a + (freq[w] ?? 0));
-      return sum / math.sqrt(ws.length);
-    }
-
-    final ranked = [...sentences]..sort((a, b) => score(b).compareTo(score(a)));
-    final keep = ranked.take(sentences.length <= 3 ? 1 : 2).toSet();
-    final summary = sentences.where(keep.contains).join(' ');
+    final sentences = _sentences(text);
+    final freq = _frequencies(text);
+    final keep = _ranked(sentences, freq).take(sentences.length <= 3 ? 1 : 2).toSet();
+    // A word or two is no sentence, but it is all there is: with an empty
+    // summary the note screen waited for one for ever.
+    final summary = _short(sentences.isEmpty ? text : sentences.where(keep.contains).join(' '));
 
     final tasks = <NoteTask>[];
     for (final s in sentences) {
-      if ((_taskCues.hasMatch(s) || _imperative.hasMatch(s)) && tasks.length < 8) {
-        final due = _dueCues.firstMatch(s)?.group(0);
-        tasks.add(NoteTask(text: _tidyTask(s), due: due));
-      }
+      if (tasks.length == maxTasks) break;
+      if (!_soundsLikeTask(s)) continue;
+      final task = _tidyTask(s);
+      if (tasks.any((t) => t.text == task)) continue;
+      tasks.add(NoteTask(text: task, due: _dueCues.firstMatch(s)?.group(0)));
     }
 
     final tags = (freq.entries.where((e) => e.value > 1 && e.key.length > 3).toList()
@@ -177,11 +169,64 @@ class HeuristicBrain implements NoteBrain {
     );
   }
 
-  Iterable<String> _words(String s) => s
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^\p{L}\p{N}\s]', unicode: true), ' ')
-      .split(RegExp(r'\s+'))
-      .where((w) => w.length > 1 && !_stop.contains(w));
+  /// The sentences that say the most, in the order they were said and within
+  /// [maxChars]: the ones that sound like tasks first, then the ones made of
+  /// the words that come up most.
+  static String keySentences(String text, int maxChars) {
+    final sentences = _sentences(text);
+    final ranked = _ranked(sentences, _frequencies(text));
+    final keep = <String>{};
+    var used = 0;
+    for (final s in [...ranked.where(_soundsLikeTask), ...ranked]) {
+      if (keep.contains(s) || used + s.length + 1 > maxChars) continue;
+      keep.add(s);
+      used += s.length + 1;
+    }
+    return sentences.where(keep.contains).join(' ');
+  }
+
+  static bool _soundsLikeTask(String s) => _taskCues.hasMatch(s) || _imperative.hasMatch(s);
+
+  /// Each sentence once, even when it was said (or transcribed) twice.
+  static List<String> _sentences(String text) => {
+        for (final s in text.split(_sentenceSplit))
+          for (final part in s.split(_spaces).length > 18 ? s.split(_softBreak) : [s])
+            if (part.trim().length > 2) part.trim(),
+      }.toList();
+
+  static Map<String, int> _frequencies(String text) {
+    final freq = <String, int>{};
+    for (final w in _words(text)) {
+      freq[w] = (freq[w] ?? 0) + 1;
+    }
+    return freq;
+  }
+
+  /// Most telling first. Each score is worked out once: inside the sort it
+  /// was worked out again for every comparison.
+  static List<String> _ranked(List<String> sentences, Map<String, int> freq) {
+    final scores = {
+      for (final s in sentences) s: _score(_words(s).toList(), freq),
+    };
+    return [...sentences]..sort((a, b) => scores[b]!.compareTo(scores[a]!));
+  }
+
+  static double _score(List<String> words, Map<String, int> freq) =>
+      words.isEmpty ? 0 : words.fold<int>(0, (a, w) => a + (freq[w] ?? 0)) / math.sqrt(words.length);
+
+  /// Unpunctuated speech can come as one endless "sentence"; a summary as
+  /// long as the note isn't one.
+  static String _short(String s, {int max = 320}) {
+    if (s.length <= max) return s;
+    final cut = s.lastIndexOf(' ', max);
+    return '${s.substring(0, cut > 0 ? cut : max)}…';
+  }
+
+  static final _spaces = RegExp(r'\s+');
+  static final _notWords = RegExp(r'[^\p{L}\p{N}\s]', unicode: true);
+
+  static Iterable<String> _words(String s) =>
+      s.toLowerCase().replaceAll(_notWords, ' ').split(_spaces).where((w) => w.length > 1 && !_stop.contains(w));
 
   static String _tidyTask(String s) {
     var t = s.replaceFirst(_leadIn, '');
@@ -233,13 +278,20 @@ abstract final class BrainPrompt {
         'Reply with JSON only.';
   }
 
-  static String user(String transcript) {
-    var t = transcript.trim();
-    if (t.length > maxTranscriptChars) {
-      // Keep the start and the end: notes tend to end with the to-dos.
-      t = '${t.substring(0, maxTranscriptChars * 2 ~/ 3)} … ${t.substring(t.length - maxTranscriptChars ~/ 3)}';
-    }
-    return 'Transcript:\n"""\n$t\n"""';
+  /// A note of a few words is its own summary: the model isn't woken for it.
+  static bool worthAsking(String transcript) => transcript.trim().split(RegExp(r'\s+')).length >= 6;
+
+  static String user(String transcript) => 'Transcript:\n"""\n${_fit(transcript.trim())}\n"""';
+
+  /// A long transcript doesn't fit the model whole. It gets the start, the
+  /// end (notes tend to end with the to-dos) and, from the middle, the
+  /// sentences that say the most. The middle used to be left out, so half an
+  /// hour of a meeting was missing from its summary.
+  static String _fit(String t) {
+    if (t.length <= maxTranscriptChars) return t;
+    const head = maxTranscriptChars ~/ 2, tail = maxTranscriptChars * 3 ~/ 10;
+    final middle = HeuristicBrain.keySentences(t.substring(head, t.length - tail), maxTranscriptChars - head - tail);
+    return [t.substring(0, head), if (middle.isNotEmpty) middle, t.substring(t.length - tail)].join(' … ');
   }
 
   static const schema = {
@@ -273,7 +325,6 @@ abstract final class BrainPrompt {
     },
   };
 
-  /// Parses model output defensively. Returns null when unusable.
   static final _echoesInstruction = RegExp(
     r'\b\d+\s*(to|-)\s*\d+\s*words?\b|\bno quotes\b|\bshort headline\b|^(title|headline)$',
     caseSensitive: false,
@@ -281,6 +332,7 @@ abstract final class BrainPrompt {
 
   static String _capital(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
+  /// Parses model output defensively. Returns null when unusable.
   static BrainOutput? parse(String raw, String engine) {
     final start = raw.indexOf('{');
     final end = raw.lastIndexOf('}');
@@ -316,7 +368,7 @@ abstract final class BrainPrompt {
       return BrainOutput(
         title: title.replaceAll(RegExp(r'^["«“]+|["»”]+$'), ''),
         summary: summary,
-        tasks: tasks.take(10).toList(),
+        tasks: tasks.take(maxTasks).toList(),
         tags: tags,
         engine: engine,
       );

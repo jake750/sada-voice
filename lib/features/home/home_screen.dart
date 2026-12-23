@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,10 +35,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String _query = '';
   String _filter = 'all'; // 'all', 'tasks' or 'tag:<name>'
   Float32List? _queryVector;
+  String _vectorFor = '';
   int _vectorRequest = 0;
+
+  /// Cards rise in when the screen opens, not again while scrolling: there,
+  /// each new card stayed blank for a moment.
+  bool _entering = true;
+  Timer? _entered;
+
+  /// Wakes the screen just after midnight, so "Today" turns into "Yesterday".
+  Timer? _midnight;
+
+  @override
+  void initState() {
+    super.initState();
+    _entered = Timer(const Duration(milliseconds: 900), () => _entering = false);
+    _waitForMidnight();
+  }
+
+  void _waitForMidnight() {
+    final now = DateTime.now();
+    final next = DateTime(now.year, now.month, now.day + 1, 0, 0, 1);
+    _midnight = Timer(next.difference(now), () {
+      if (!mounted) return;
+      setState(() {});
+      _waitForMidnight();
+    });
+  }
 
   @override
   void dispose() {
+    _entered?.cancel();
+    _midnight?.cancel();
     _debounce?.cancel();
     _search.dispose();
     _focus.dispose();
@@ -45,29 +74,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _onQuery(String q) {
-    setState(() => _query = q);
+    final text = q.trim();
     _debounce?.cancel();
+    // Whatever is still being worked out belongs to an earlier search: its
+    // answer came in late and was used for the words typed since.
+    final req = ++_vectorRequest;
     final embedder = ref.read(enginesProvider).embedder;
-    if (embedder == null || q.trim().length < 3) {
-      setState(() => _queryVector = null);
-      return;
-    }
+    final byMeaning = embedder != null && text.length >= 3;
+    setState(() {
+      _query = q;
+      // While a word is being typed or trimmed, the last meaning stays, so
+      // the results don't blink.
+      if (!byMeaning || !(text.startsWith(_vectorFor) || _vectorFor.startsWith(text))) _queryVector = null;
+    });
+    if (!byMeaning) return;
     _debounce = Timer(const Duration(milliseconds: 320), () async {
-      final req = ++_vectorRequest;
       try {
-        final v = await embedder.embedQuery(q.trim());
-        if (mounted && req == _vectorRequest) setState(() => _queryVector = v);
+        final v = await embedder.embedQuery(text);
+        if (!mounted || req != _vectorRequest) return;
+        setState(() {
+          _queryVector = v;
+          _vectorFor = text;
+        });
       } catch (_) {
         // Keyword search still works.
       }
     });
   }
 
-  List<SearchHit> _visible(List<Note> notes) {
+  void _clearSearch() {
+    _search.clear();
+    _onQuery('');
+    _focus.unfocus();
+  }
+
+  /// The filter in use. A tag that no note has any more (deleted, or
+  /// summarised again) used to keep an empty list with no chip to undo it.
+  String _filterFor(List<Note> notes) =>
+      _filter.startsWith('tag:') && !notes.any((n) => n.tags.contains(_filter.substring(4))) ? 'all' : _filter;
+
+  List<SearchHit> _visible(List<Note> notes, String filter) {
     var list = notes;
-    if (_filter == 'tasks') list = list.where((n) => n.openTasks > 0).toList();
-    if (_filter.startsWith('tag:')) {
-      final t = _filter.substring(4);
+    if (filter == 'tasks') list = list.where((n) => n.openTasks > 0).toList();
+    if (filter.startsWith('tag:')) {
+      final t = filter.substring(4);
       list = list.where((n) => n.tags.contains(t)).toList();
     }
     return rankNotes(list, _query, queryVector: _queryVector);
@@ -79,12 +129,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final p = context.palette;
     final notesAsync = ref.watch(notesProvider);
     final notes = notesAsync.value ?? const <Note>[];
-    final hits = _visible(notes);
+    final filter = _filterFor(notes);
+    final hits = _visible(notes, filter);
     final searching = _query.trim().isNotEmpty;
     final tags = _topTags(notes);
+    // The tag in use keeps its chip when others overtake it.
+    if (filter.startsWith('tag:') && !tags.contains(filter.substring(4))) tags.insert(0, filter.substring(4));
     final speechReady = ref.watch(enginesProvider.select((e) => e.speech != null));
 
-    return Scaffold(
+    final screen = Scaffold(
       body: Stack(
         children: [
           CustomScrollView(
@@ -120,8 +173,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     children: [
                       Icon(Icons.lock_outline_rounded, size: 14, color: p.textMuted),
                       const SizedBox(width: Space.xs + 2),
-                      Text(l.privateBadge, style: context.text.labelSmall),
-                      const Spacer(),
+                      Expanded(child: Text(l.privateBadge, style: context.text.labelSmall)),
+                      const SizedBox(width: Space.sm),
                       Text(l.notesCount(notes.length), style: context.text.labelSmall),
                     ],
                   ),
@@ -141,12 +194,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       suffixIcon: _query.isEmpty
                           ? null
                           : IconButton(
+                              tooltip: l.clearSearch,
                               icon: const Icon(Icons.close_rounded),
-                              onPressed: () {
-                                _search.clear();
-                                _onQuery('');
-                                _focus.unfocus();
-                              },
+                              onPressed: _clearSearch,
                             ),
                     ),
                   ),
@@ -155,22 +205,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               if (notes.isNotEmpty)
                 SliverToBoxAdapter(
                   child: SizedBox(
-                    height: 44,
+                    height: _FilterChip.heightOf(context),
                     child: ListView(
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: Space.page),
                       children: [
-                        _FilterChip(label: l.filterAll, selected: _filter == 'all', onTap: () => setState(() => _filter = 'all')),
+                        _FilterChip(label: l.filterAll, selected: filter == 'all', onTap: () => setState(() => _filter = 'all')),
                         _FilterChip(
                           label: l.filterOpenTasks,
-                          selected: _filter == 'tasks',
-                          onTap: () => setState(() => _filter = _filter == 'tasks' ? 'all' : 'tasks'),
+                          selected: filter == 'tasks',
+                          onTap: () => setState(() => _filter = filter == 'tasks' ? 'all' : 'tasks'),
                         ),
                         for (final t in tags)
                           _FilterChip(
                             label: hashTag(t),
-                            selected: _filter == 'tag:$t',
-                            onTap: () => setState(() => _filter = _filter == 'tag:$t' ? 'all' : 'tag:$t'),
+                            selected: filter == 'tag:$t',
+                            onTap: () => setState(() => _filter = filter == 'tag:$t' ? 'all' : 'tag:$t'),
                           ),
                       ],
                     ),
@@ -193,7 +243,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               else if (hits.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
-                  child: _EmptyState(title: searching ? l.emptySearchTitle(_query.trim()) : l.noTasks, body: searching ? l.emptySearchBody : ''),
+                  child: _EmptyState(
+                    title: searching ? l.emptySearchTitle(_query.trim()) : l.noOpenTasks,
+                    body: searching ? l.emptySearchBody : '',
+                    icon: searching ? Icons.search_off_rounded : Icons.check_circle_outline_rounded,
+                  ),
                 )
               else
                 ..._grouped(context, hits, searching),
@@ -203,6 +257,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           const Positioned(left: 0, right: 0, bottom: 0, child: _RecordDock()),
         ],
       ),
+    );
+    return PopScope(
+      // Back leaves the search first, then the app.
+      canPop: _query.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _clearSearch();
+      },
+      child: screen,
     );
   }
 
@@ -227,10 +289,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           sliver: SliverList.separated(
             itemCount: hits.length,
             separatorBuilder: (_, _) => const SizedBox(height: Space.md),
-            itemBuilder: (context, i) => Entrance(
+            // No entrance: results change with every letter typed.
+            itemBuilder: (context, i) => NoteCardLink(
               key: ValueKey('s${hits[i].note.id}'),
-              index: i,
-              child: NoteCardLink(note: hits[i].note, snippet: hits[i].snippet, query: _query.trim()),
+              note: hits[i].note,
+              snippet: hits[i].snippet,
+              terms: hits[i].terms,
+              // A note found by its title or its meaning opens on its
+              // summary: in the transcript it would say "No matches".
+              query: hits[i].snippet == null ? null : _query.trim(),
             ),
           ),
         ),
@@ -260,6 +327,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             itemBuilder: (context, i) => Entrance(
               key: ValueKey(items[i].id),
               index: start + i,
+              enabled: _entering,
               child: NoteCardLink(note: items[i]),
             ),
           ),
@@ -281,15 +349,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
 /// A card that opens the note, with a container-transform style route.
 class NoteCardLink extends StatelessWidget {
-  const NoteCardLink({super.key, required this.note, this.snippet, this.query});
+  const NoteCardLink({super.key, required this.note, this.snippet, this.terms, this.query});
   final Note note;
   final String? snippet;
+  final SearchTerms? terms;
   final String? query;
 
   @override
   Widget build(BuildContext context) => NoteCard(
         note: note,
         snippet: snippet,
+        terms: terms,
         onTap: () => Navigator.of(context).push(NoteDetailScreen.route(note.id, query: query)),
       );
 }
@@ -300,23 +370,28 @@ class _FilterChip extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
+  /// The chip looks 34 high but takes touches over the whole row, and grows
+  /// with the phone's text size.
+  static double heightOf(BuildContext context) => math.max(48, MediaQuery.textScalerOf(context).scale(13) * 1.4 + 30);
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: Space.sm),
-      child: Center(
-        child: Pressable(
-          onTap: onTap,
+      child: Pressable(
+        onTap: onTap,
+        selected: selected,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
           child: AnimatedContainer(
             duration: Motion.of(context, Motion.calmDuration),
             curve: Motion.calm,
-            height: 34,
             padding: const EdgeInsets.symmetric(horizontal: Space.md + 2),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: selected ? p.textPrimary : p.surface,
-              borderRadius: BorderRadius.circular(17),
+              borderRadius: BorderRadius.circular(99),
               border: Border.all(color: selected ? p.textPrimary : p.hairline),
             ),
             child: Text(
@@ -331,10 +406,11 @@ class _FilterChip extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.title, required this.body, this.rings = false});
+  const _EmptyState({required this.title, required this.body, this.rings = false, this.icon = Icons.search_off_rounded});
   final String title;
   final String body;
   final bool rings;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -362,7 +438,7 @@ class _EmptyState extends StatelessWidget {
               ),
             )
           else
-            Icon(Icons.search_off_rounded, size: 32, color: p.textMuted),
+            Icon(icon, size: 32, color: p.textMuted),
           const SizedBox(height: Space.xl),
           Entrance(child: Text(title, textAlign: TextAlign.center, style: context.text.titleLarge)),
           if (body.isNotEmpty) ...[
@@ -383,19 +459,27 @@ class _RecordDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final l = AppLocalizations.of(context);
-    return IgnorePointer(
-      ignoring: false,
-      child: Container(
-        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Space.lg, top: Space.xxxl),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [p.canvas.withValues(alpha: 0), p.canvas.withValues(alpha: .92), p.canvas],
-            stops: const [0, .45, 1],
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        // The fade is only painted: it used to take every touch around the
+        // button, over the cards that show through it.
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [p.canvas.withValues(alpha: 0), p.canvas.withValues(alpha: .92), p.canvas],
+                  stops: const [0, .45, 1],
+                ),
+              ),
+            ),
           ),
         ),
-        child: Center(
+        Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Space.lg, top: Space.xxxl),
           child: PopIn(
             delay: const Duration(milliseconds: 180),
             child: Pressable(
@@ -417,7 +501,7 @@ class _RecordDock extends StatelessWidget {
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

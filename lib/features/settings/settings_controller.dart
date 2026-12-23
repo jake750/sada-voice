@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/providers.dart';
+import '../models/model_catalog.dart';
 
 @immutable
 class Settings {
@@ -57,12 +58,20 @@ class SettingsController extends Notifier<Settings> {
   @override
   Settings build() {
     final p = _prefs;
+    // A value this version doesn't know (written by a newer one, or a model
+    // that left the catalog) falls back instead of stopping the app at start.
+    String known(String key, Iterable<String> values, String fallback) {
+      final v = p.getString(key);
+      return values.contains(v) ? v! : fallback;
+    }
+
+    final locale = p.getString('locale');
     return Settings(
-      themeMode: ThemeMode.values.byName(p.getString('theme') ?? 'system'),
-      localeCode: p.getString('locale'),
-      speechLanguage: p.getString('speechLanguage') ?? 'auto',
-      speechModelId: p.getString('speechModel') ?? 'whisper-base',
-      brainModelId: p.getString('brainModel') ?? 'qwen3.5-0.8b',
+      themeMode: ThemeMode.values.byName(known('theme', ThemeMode.values.map((m) => m.name), 'system')),
+      localeCode: locale == 'ar' || locale == 'en' ? locale : null,
+      speechLanguage: known('speechLanguage', const ['auto', 'ar', 'en'], 'auto'),
+      speechModelId: known('speechModel', modelsOf(ModelKind.speech).map((m) => m.id), 'whisper-base'),
+      brainModelId: known('brainModel', ['off', ...modelsOf(ModelKind.brain).map((m) => m.id)], 'qwen3.5-0.8b'),
       smartSearch: p.getBool('smartSearch') ?? true,
       onboarded: p.getBool('onboarded') ?? false,
     );

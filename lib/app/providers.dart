@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show Locale, PlatformDispatcher;
 
+import 'package:flutter/widgets.dart' show basicLocaleListResolution;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -69,30 +70,26 @@ final enginesProvider = Provider<Engines>((ref) {
   final installed = ref.watch(
     modelManagerProvider.select((m) => m.entries.where((e) => e.value.installed).map((e) => e.key).toSet().join(',')),
   );
-  bool has(String id) => installed.split(',').contains(id);
+  final ids = installed.split(',').toSet();
   final store = ref.read(modelStoreProvider);
 
   SpeechToText? speech;
-  String? speechId;
-  // Prefer the chosen model, fall back to any installed speech model.
-  for (final id in [speechModelId, ...modelsOf(ModelKind.speech).map((m) => m.id)]) {
-    if (has(id)) {
-      final f = modelById(id).files;
-      speech = SherpaWhisperStt(
-        WhisperFiles(
-          encoder: store.pathOf(f[0]),
-          decoder: store.pathOf(f[1]),
-          tokens: store.pathOf(f[2]),
-          vad: store.pathOf(f[3]),
-        ),
-      );
-      speechId = id;
-      break;
-    }
+  final speechId = modelInUse(ModelKind.speech, speechModelId, ids.contains);
+  if (speechId != null) {
+    final f = modelById(speechId).files;
+    speech = SherpaWhisperStt(
+      WhisperFiles(
+        encoder: store.pathOf(f[0]),
+        decoder: store.pathOf(f[1]),
+        tokens: store.pathOf(f[2]),
+        vad: store.pathOf(f[3]),
+      ),
+    );
   }
 
-  final NoteBrain brain = brainModelId != 'off' && has(brainModelId) ? ref.watch(llamaBrainProvider(brainModelId)) : const HeuristicBrain();
-  final Embedder? embedder = smartSearch && has('embeddinggemma-2') ? ref.watch(llamaEmbedderProvider) : null;
+  final brainId = modelInUse(ModelKind.brain, brainModelId, ids.contains);
+  final NoteBrain brain = brainId == null ? const HeuristicBrain() : ref.watch(llamaBrainProvider(brainId));
+  final Embedder? embedder = smartSearch && ids.contains('embeddinggemma-2') ? ref.watch(llamaEmbedderProvider) : null;
   return Engines(speech: speech, speechModelId: speechId, brain: brain, embedder: embedder);
 });
 
@@ -102,12 +99,31 @@ class NotesController extends AsyncNotifier<List<Note>> {
   @override
   Future<List<Note>> build() async {
     final repo = ref.watch(repositoryProvider);
-    final sub = repo.changes.listen((_) async {
-      final notes = await repo.list();
-      if (ref.mounted) state = AsyncData(notes);
-    });
+    final sub = repo.changes.listen((id) => unawaited(_reload(repo, id)));
     ref.onDispose(sub.cancel);
     return repo.list();
+  }
+
+  /// Reads only the note that changed. A note is written several times while
+  /// it is processed, and each write used to read and decode every note there
+  /// is. The others keep their objects, so their cards and their search text
+  /// stay as they are.
+  Future<void> _reload(NoteRepository repo, String? id) async {
+    if (id == null || state.value == null) {
+      final notes = await repo.list();
+      if (ref.mounted) state = AsyncData(notes);
+      return;
+    }
+    final note = await repo.listed(id);
+    if (!ref.mounted) return;
+    final notes = [...?state.value];
+    final at = notes.indexWhere((n) => n.id == id);
+    if (at >= 0) notes.removeAt(at);
+    if (note != null) {
+      final before = notes.indexWhere((n) => !n.createdAt.isAfter(note.createdAt));
+      notes.insert(at >= 0 ? at : (before < 0 ? notes.length : before), note);
+    }
+    state = AsyncData(notes);
   }
 }
 
@@ -122,7 +138,9 @@ class NoteById extends Notifier<Note?> {
   @override
   Note? build() {
     final repo = ref.watch(repositoryProvider);
-    final sub = repo.changes.listen((_) => _load(repo));
+    final sub = repo.changes.listen((changed) {
+      if (changed == null || changed == id) unawaited(_load(repo));
+    });
     ref.onDispose(sub.cancel);
     unawaited(_load(repo));
     for (final n in ref.read(notesProvider).value ?? const <Note>[]) {
@@ -147,7 +165,17 @@ final backgroundWorkProvider = Provider<void>((ref) {
   final processing = ref.watch(pipelineProvider.select((s) => s.currentId != null || s.queued.isNotEmpty));
   final downloading = ref.watch(modelManagerProvider.select((m) => m.values.any((s) => s.active)));
   if (recording) return;
-  final code = ref.watch(settingsProvider.select((s) => s.localeCode)) ?? PlatformDispatcher.instance.locale.languageCode;
-  final l = lookupAppLocalizations(Locale(AppLocalizations.supportedLocales.any((x) => x.languageCode == code) ? code : 'en'));
+  final l = stringsFor(ref.watch(settingsProvider.select((s) => s.localeCode)));
   unawaited(WorkService.set(on: processing || downloading, title: l.appName, text: processing ? l.workNotes : l.workDownload));
 });
+
+/// The app's strings where there is no widget to ask (notifications), in the
+/// language the screens use: the one picked in Settings, else the first of
+/// the phone's languages that Sada speaks. A phone set to French, then
+/// Arabic, used to get Arabic screens and English notifications.
+AppLocalizations stringsFor(String? localeCode) => lookupAppLocalizations(
+      basicLocaleListResolution(
+        [if (localeCode != null) Locale(localeCode), ...PlatformDispatcher.instance.locales],
+        AppLocalizations.supportedLocales,
+      ),
+    );

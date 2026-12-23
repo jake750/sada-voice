@@ -30,6 +30,9 @@ class PipelineState {
 class Pipeline extends Notifier<PipelineState> {
   final _queue = Queue<String>();
   final _cancels = <String, Completer<void>>{};
+
+  /// The language picked for each note waiting to be transcribed again.
+  final _redo = <String, String>{};
   bool _running = false;
   bool _backfillPending = false;
 
@@ -55,6 +58,11 @@ class Pipeline extends Notifier<PipelineState> {
 
   Future<void> recover() async {
     final notes = await ref.read(repositoryProvider).recoverInterrupted();
+    if (!ref.mounted) return;
+    // Until the installed models are known there seem to be none: a summary
+    // that was cut short came back written by the built-in rules.
+    await ref.read(modelManagerProvider.notifier).ready;
+    if (!ref.mounted) return;
     for (final n in notes) {
       enqueue(n.id);
     }
@@ -71,14 +79,15 @@ class Pipeline extends Notifier<PipelineState> {
   }
 
   Future<void> _requeueWaiting() async {
-    final all = await ref.read(repositoryProvider).list();
-    for (final n in all.where((n) => n.status == NoteStatus.needsSpeechModel)) {
-      enqueue(n.id);
+    // Still no speech model: they would only be put back to wait.
+    if (ref.read(enginesProvider).speech == null) return;
+    for (final id in await ref.read(repositoryProvider).waitingForSpeechModel()) {
+      if (ref.mounted) enqueue(id);
     }
   }
 
   void enqueue(String id) {
-    if (_queue.contains(id) || state.currentId == id) return;
+    if (_has(id)) return;
     _queue.add(id);
     _publish();
     unawaited(_pump());
@@ -88,12 +97,14 @@ class Pipeline extends Notifier<PipelineState> {
   /// stops its transcription if it is running.
   void cancel(String id) {
     _queue.remove(id);
+    _redo.remove(id);
     _cancels.remove(id)?.complete();
     _publish();
   }
 
   void cancelAll() {
     _queue.clear();
+    _redo.clear();
     for (final c in _cancels.values) {
       c.complete();
     }
@@ -106,10 +117,22 @@ class Pipeline extends Notifier<PipelineState> {
   /// it never runs a model while another note is using one.
   Future<void> rethink(String id) async {
     final repo = ref.read(repositoryProvider);
-    final n = await repo.byId(id);
-    if (n == null || n.transcript.isEmpty || state.currentId == id || _queue.contains(id)) return;
-    if (await repo.retry(id)) enqueue(id);
+    final n = await repo.listed(id);
+    if (!ref.mounted || n == null || n.transcript.isEmpty || _has(id)) return;
+    if (await repo.retry(id) && ref.mounted) enqueue(id);
   }
+
+  /// Transcribes a note again, in the [language] the user says it is in. The
+  /// text it has, corrections included, stays until the new one is ready: it
+  /// used to be cleared first, and was lost when the second try failed.
+  Future<void> redo(String id, String language) async {
+    if (_has(id)) return;
+    if (!await ref.read(repositoryProvider).retry(id) || !ref.mounted) return;
+    _redo[id] = language;
+    enqueue(id);
+  }
+
+  bool _has(String id) => state.currentId == id || _queue.contains(id);
 
   void _publish({String? currentId, double progress = 0}) =>
       _set(PipelineState(currentId: currentId ?? state.currentId, progress: progress, queued: _queue.toList()));
@@ -125,12 +148,12 @@ class Pipeline extends Notifier<PipelineState> {
       while (ref.mounted && (_queue.isNotEmpty || _backfillPending)) {
         if (_queue.isEmpty) {
           _backfillPending = false;
-          await _backfillEmbeddings();
+          await _guard('indexing', _backfillEmbeddings);
           continue;
         }
         final id = _queue.removeFirst();
         _publish(currentId: id);
-        await _process(id);
+        await _guard(id, () => _process(id));
         _set(PipelineState(queued: _queue.toList()));
       }
     } finally {
@@ -139,15 +162,28 @@ class Pipeline extends Notifier<PipelineState> {
     }
   }
 
+  /// Runs one piece of work. When the database itself refuses (a full phone),
+  /// that note waits for the next start, but the ones behind it go on: the
+  /// whole queue used to stop there.
+  Future<void> _guard(String what, Future<void> Function() work) async {
+    try {
+      await work();
+    } catch (e, st) {
+      debugPrint('pipeline gave up on $what: $e\n$st');
+    }
+  }
+
   Future<void> _process(String id) async {
+    final redo = _redo.remove(id);
     final repo = ref.read(repositoryProvider);
     final note = await repo.byId(id);
     if (note == null || !ref.mounted) return;
     final engines = ref.read(enginesProvider);
     final speech = engines.speech;
-    final transcribe = note.segments.isEmpty;
+    final hasText = note.segments.isNotEmpty;
+    final transcribe = !hasText || redo != null;
     if (transcribe && speech == null) {
-      await repo.finish(id, NoteStatus.needsSpeechModel);
+      await repo.finish(id, hasText ? NoteStatus.ready : NoteStatus.needsSpeechModel);
       return;
     }
     // Read before beginStep clears it.
@@ -156,6 +192,8 @@ class Pipeline extends Notifier<PipelineState> {
 
     final stop = Completer<void>();
     _cancels[id] = stop;
+    // While it is being transcribed again, the text it has is what to keep.
+    var keepText = hasText && transcribe;
     try {
       var transcript = note.transcript;
       var language = note.language;
@@ -164,38 +202,47 @@ class Pipeline extends Notifier<PipelineState> {
         final result = await speech!.transcribe(
           note.audioPath,
           // A language picked for this note wins over the app setting.
-          language: note.language ?? (setting == 'auto' ? null : setting),
+          language: redo ?? note.language ?? (setting == 'auto' ? null : setting),
           cancelled: stop.future,
           onProgress: (p) => _publish(currentId: id, progress: p),
         );
-        transcript = joinSegments(result.segments);
+        final text = joinSegments(result.segments);
+        if (keepText && text.trim().isEmpty) {
+          await repo.finish(id, NoteStatus.ready, error: NoteErrors.redoFailed);
+          return;
+        }
+        transcript = text;
         language = result.language;
         if (!await repo.saveTranscript(id, segments: result.segments, transcript: transcript, language: language)) return;
+        keepText = false;
       }
       if (transcript.trim().isEmpty) {
         await repo.finish(id, NoteStatus.ready, error: NoteErrors.noSpeech);
         return;
       }
-      await repo.setStatus(id, NoteStatus.thinking);
+      // Deleted meanwhile: don't run the summary model for nobody.
+      if (!await repo.setStatus(id, NoteStatus.thinking)) return;
       if (ref.mounted) await _think(id, transcript, language, safeMode: safeMode);
     } on TranscriptionCancelled {
       return;
     } catch (e, st) {
       debugPrint('pipeline failed for $id: $e\n$st');
-      if (ref.mounted) await repo.finish(id, NoteStatus.failed, error: NoteErrors.transcribe);
+      if (!ref.mounted) return;
+      if (keepText) {
+        await repo.finish(id, NoteStatus.ready, error: NoteErrors.redoFailed);
+      } else {
+        await repo.finish(id, NoteStatus.failed, error: NoteErrors.transcribe);
+      }
     } finally {
       _cancels.remove(id);
     }
   }
 
   Future<void> _backfillEmbeddings() async {
+    // Runs at every start: without the search model there is nothing to do.
+    if (ref.read(enginesProvider).embedder == null) return;
     final repo = ref.read(repositoryProvider);
-    final missing = (await repo.list())
-        .where((n) =>
-            n.status == NoteStatus.ready && n.embedding == null && n.transcript.trim().isNotEmpty && n.error != NoteErrors.modelCrash)
-        .map((n) => n.id)
-        .toList();
-    for (final id in missing) {
+    for (final id in await repo.withoutEmbedding()) {
       if (_queue.isNotEmpty) {
         _backfillPending = true; // new recordings first; finish afterwards
         return;
@@ -203,7 +250,7 @@ class Pipeline extends Notifier<PipelineState> {
       if (!ref.mounted) return;
       final embedder = ref.read(enginesProvider).embedder;
       if (embedder == null) return;
-      final n = await repo.byId(id);
+      final n = await repo.listed(id);
       if (n == null || n.status != NoteStatus.ready || n.embedding != null) continue;
       try {
         final v = await embedder.embedDocument(noteDocument(n), title: n.title);
@@ -247,7 +294,7 @@ class Pipeline extends Notifier<PipelineState> {
     if (!saved) return;
 
     if (embedder != null) {
-      final n = await repo.byId(id);
+      final n = await repo.listed(id);
       if (n == null) return;
       try {
         final v = await embedder.embedDocument(noteDocument(n), title: n.title);

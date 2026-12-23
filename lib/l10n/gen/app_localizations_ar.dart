@@ -64,13 +64,40 @@ class AppLocalizationsAr extends AppLocalizations {
   String get statusIndexing => 'جارٍ الفهرسة للبحث';
 
   @override
-  String get statusNeedsModel => 'يحتاج نموذج الكلام';
+  String get statusNeedsModel => 'يحتاج إلى نموذج الكلام';
 
   @override
   String get statusFailed => 'تعذّرت معالجة هذه الملاحظة';
 
   @override
-  String get micFailed => 'تعذّر تشغيل الميكروفون، حاول مرة أخرى';
+  String get micFailed => 'تعذّر تشغيل الميكروفون. حاول مرة أخرى.';
+
+  @override
+  String get recSaving => 'جارٍ الحفظ';
+
+  @override
+  String get recNoSpace =>
+      'لا توجد مساحة كافية للتسجيل. وفّر بعض المساحة ثم حاول مجددًا.';
+
+  @override
+  String get recCutShort => 'توقّف التسجيل من تلقاء نفسه، وحُفظ ما سُجّل.';
+
+  @override
+  String get recNotSaved =>
+      'تعذّر حفظ الملاحظة. وفّر بعض المساحة، ثم أغلق صدى وافتحه من جديد لاستعادتها.';
+
+  @override
+  String get startFailedTitle => 'تعذّر فتح ملاحظاتك';
+
+  @override
+  String get startFailedBody =>
+      'تسجيلاتك ما زالت على هذا الهاتف. وفّر بعض المساحة ثم حاول مجددًا.';
+
+  @override
+  String get notifChannel => 'التسجيل والمعالجة';
+
+  @override
+  String get notifChannelBody => 'يظهر عندما يسجّل صدى أو يعمل على ملاحظاتك';
 
   @override
   String get workNotes => 'جارٍ العمل على ملاحظاتك';
@@ -83,6 +110,75 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get retranscribeEn => 'أعد التفريغ بالإنجليزية';
+
+  @override
+  String get redoTitle => 'إعادة تفريغ هذه الملاحظة؟';
+
+  @override
+  String get redoBody =>
+      'يحلّ النص الجديد محلّ هذا النص، مع ما صحّحته فيه، عندما يجهز. يبقى الصوت كما هو.';
+
+  @override
+  String get redoAction => 'أعد التفريغ';
+
+  @override
+  String get redoFailed => 'تعذّرت إعادة تفريغ هذه الملاحظة، فبقي نصها السابق.';
+
+  @override
+  String get lineChanged => 'تغيّر هذا السطر أثناء تعديلك، فلم يُحفظ التعديل.';
+
+  @override
+  String get deleteFailed => 'تعذّر حذف الصوت. حاول مرة أخرى.';
+
+  @override
+  String get shareFailed => 'تعذّرت مشاركة هذه الملاحظة.';
+
+  @override
+  String get audioFailed => 'تعذّر فتح صوت هذه الملاحظة.';
+
+  @override
+  String get noOpenTasks => 'لا توجد مهام مفتوحة';
+
+  @override
+  String get clearSearch => 'مسح البحث';
+
+  @override
+  String get seekAudio => 'الموضع في التسجيل';
+
+  @override
+  String removeModelTitle(String name) {
+    return 'إزالة $name؟';
+  }
+
+  @override
+  String removeModelBody(String size) {
+    return 'يوفّر ذلك $size. لاستخدام النموذج من جديد، عليك تنزيله مرة أخرى.';
+  }
+
+  @override
+  String get wifiHint => 'التنزيل كبير، والأفضل أن يكون عبر Wi-Fi.';
+
+  @override
+  String etaHours(int h, int m) {
+    return '$h س $m د';
+  }
+
+  @override
+  String etaMinutes(int m) {
+    String _temp0 = intl.Intl.pluralLogic(
+      m,
+      locale: localeName,
+      other: '$m دقيقة',
+      many: '$m دقيقة',
+      few: '$m دقائق',
+      two: 'دقيقتان',
+      one: 'دقيقة واحدة',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get etaSoon => 'أقل من دقيقة';
 
   @override
   String get errSpace => 'لا توجد مساحة تخزين كافية لهذا النموذج';
@@ -100,7 +196,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get failedTooLong =>
-      'تحتاج هذه الملاحظة ذاكرة أكثر مما هو متاح في هذا الهاتف. أغلق التطبيقات الأخرى وحاول مجددًا.';
+      'تحتاج هذه الملاحظة إلى ذاكرة أكبر من المتاح في هذا الهاتف. أغلق التطبيقات الأخرى وحاول مجددًا.';
 
   @override
   String get failedAudioMissing =>
@@ -108,7 +204,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get modelCrashHint =>
-      'لُخّصت بالقواعد المدمجة: احتاج نموذج التلخيص ذاكرة أكثر مما هو متاح في هذا الهاتف.';
+      'لُخّصت بالقواعد المدمجة: احتاج نموذج التلخيص إلى ذاكرة أكبر من المتاح في هذا الهاتف.';
 
   @override
   String get untitled => 'ملاحظة بلا عنوان';
@@ -195,6 +291,9 @@ class AppLocalizationsAr extends AppLocalizations {
       'ملخّص سريع على هذا الهاتف. أضف نموذجًا لغويًا لملخّصات أفضل.';
 
   @override
+  String get summaryQuick => 'ملخّص سريع كُتب على هذا الهاتف.';
+
+  @override
   String get addModel => 'إضافة نموذج';
 
   @override
@@ -205,7 +304,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get editHint =>
-      'اضغط كلمة للانتقال إليها. اضغط مطوّلًا على سطر لتصحيحه.';
+      'اضغط على كلمة للانتقال إليها. اضغط مطوّلًا على سطر لتصحيحه.';
 
   @override
   String get save => 'حفظ';
@@ -303,12 +402,12 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String ramNeeded(int gb) {
-    return 'يحتاج نحو $gb غيغابايت من الذاكرة';
+    return 'يحتاج إلى نحو $gb غيغابايت من الذاكرة';
   }
 
   @override
   String timeLeft(String time) {
-    return 'متبقٍّ $time';
+    return 'المتبقي: $time';
   }
 
   @override
@@ -318,7 +417,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get errChecksum => 'لم يطابق الملف بصمته، فحُذف. حاول مجددًا.';
 
   @override
-  String get errStorage => 'لا توجد مساحة كافية على الهاتف.';
+  String get errStorage => 'تعذّر حفظ الملف على هذا الهاتف. حاول مجددًا.';
 
   @override
   String get descWhisperBase => 'سريع. جيد للكلام الواضح بالعربية والإنجليزية.';
@@ -331,7 +430,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get descQwenSmall => 'نموذج خفيف يناسب أغلب الهواتف.';
 
   @override
-  String get descQwenLarge => 'ملخّصات عربية أفضل. يحتاج هاتفًا أحدث.';
+  String get descQwenLarge => 'ملخّصات عربية أفضل. يحتاج إلى هاتف أحدث.';
 
   @override
   String get descEmbedding =>
@@ -493,14 +592,5 @@ class AppLocalizationsAr extends AppLocalizations {
   String get play => 'تشغيل';
 
   @override
-  String get tagsLabel => 'الوسوم';
-
-  @override
-  String get addTag => 'إضافة وسم';
-
-  @override
   String get noteDeleted => 'حُذفت الملاحظة';
-
-  @override
-  String get undo => 'تراجع';
 }

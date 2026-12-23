@@ -33,7 +33,4 @@ abstract final class Motion {
   /// Duration that collapses to a short fade when the OS asks for less motion.
   static Duration of(BuildContext context, Duration d) =>
       reduced(context) ? const Duration(milliseconds: 120) : d;
-
-  static Curve curveOf(BuildContext context, Curve c) =>
-      reduced(context) ? Curves.linear : c;
 }

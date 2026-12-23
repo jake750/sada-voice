@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:sherpa_onnx/sherpa_onnx.dart' as so;
 
+import '../../core/device.dart';
 import '../../core/wav.dart';
 import '../../domain/note.dart';
 import 'transcript_timing.dart';
@@ -43,7 +44,7 @@ class WhisperFiles {
 ///
 /// Runs in a background isolate so the UI keeps 60 fps while decoding.
 class SherpaWhisperStt implements SpeechToText {
-  SherpaWhisperStt(this.files, {this.threads = 4});
+  SherpaWhisperStt(this.files, {int? threads}) : threads = threads ?? modelThreads();
 
   final WhisperFiles files;
   final int threads;
@@ -52,20 +53,22 @@ class SherpaWhisperStt implements SpeechToText {
   Future<SttResult> transcribe(String wavPath, {String? language, Future<void>? cancelled, void Function(double)? onProgress}) async {
     final port = ReceivePort();
     final done = Completer<SttResult>();
-    // Killing the isolate (in finally) frees the model's memory at once.
+    // A cancel can come before anything waits on this.
+    done.future.ignore();
     unawaited(cancelled?.then((_) {
       if (!done.isCompleted) done.completeError(const TranscriptionCancelled());
     }));
-    final iso = await Isolate.spawn(
-      _run,
-      _Job(port.sendPort, files, wavPath, language ?? '', threads),
-      errorsAreFatal: true,
-      onError: port.sendPort,
-      onExit: port.sendPort,
-    );
+    // The isolate is asked to stop, not killed: the models live outside
+    // Dart's memory, and a killed isolate never gets to free them. It stops
+    // after the phrase it is on.
+    SendPort? control;
+    var over = false;
     port.listen((msg) {
-      if (msg is double) {
-        onProgress?.call(msg);
+      if (msg is SendPort) {
+        control = msg;
+        if (over) msg.send(null);
+      } else if (msg is double) {
+        if (!over) onProgress?.call(msg);
       } else if (msg is _Out && !done.isCompleted) {
         done.complete(SttResult(
           language: msg.lang.isEmpty ? (language?.isEmpty ?? true ? null : language) : msg.lang,
@@ -76,19 +79,37 @@ class SherpaWhisperStt implements SpeechToText {
         ));
       } else if (msg is List && !done.isCompleted) {
         done.completeError(StateError('Transcription failed: ${msg.first}'));
-      } else if (msg == null && !done.isCompleted) {
-        done.completeError(StateError('Transcription stopped unexpectedly'));
+      } else if (msg == null) {
+        // The isolate is gone.
+        port.close();
+        if (!done.isCompleted) done.completeError(StateError('Transcription stopped unexpectedly'));
       }
     });
     try {
+      await Isolate.spawn(
+        _run,
+        _Job(port.sendPort, files, wavPath, language ?? '', threads),
+        errorsAreFatal: true,
+        onError: port.sendPort,
+        onExit: port.sendPort,
+      );
+    } catch (_) {
+      port.close();
+      rethrow;
+    }
+    try {
       return await done.future;
     } finally {
-      port.close();
-      iso.kill(priority: Isolate.immediate);
+      over = true;
+      control?.send(null);
     }
   }
 
-  static void _run(_Job job) {
+  static Future<void> _run(_Job job) async {
+    final control = ReceivePort();
+    var stop = false;
+    control.listen((_) => stop = true);
+    job.out.send(control.sendPort);
     so.initBindings();
     // Sada's own recordings are read a few seconds at a time, so an hour-long
     // note never sits in memory whole (as floats that was ~230 MB). Any other
@@ -141,6 +162,7 @@ class SherpaWhisperStt implements SpeechToText {
         );
 
     var language = job.language;
+    var loadedFor = language;
     var recognizer = recognizerFor(language);
     final chunks = <(int, int, String)>[];
 
@@ -148,19 +170,22 @@ class SherpaWhisperStt implements SpeechToText {
       while (!vad.isEmpty()) {
         final seg = vad.front();
         vad.pop();
+        // Pin the language of the first words. Left on auto, Whisper guesses
+        // again for every phrase, and one wrong guess turns a line of Arabic
+        // into an English "translation" in the middle of the note. The model
+        // is loaded again for it only when a second phrase comes, so a note
+        // of one phrase doesn't wait for it twice.
+        if (loadedFor != language) {
+          recognizer.free();
+          recognizer = recognizerFor(language);
+          loadedFor = language;
+        }
         var detected = '';
         final text = _decode(recognizer, seg.samples, rate, (l) => detected = l);
         if (text.isEmpty) continue;
         final s = (seg.start * 1000 / rate).round();
         chunks.add((s, s + (seg.samples.length * 1000 / rate).round(), text));
-        // Pin the language of the first words. Left on auto, Whisper guesses
-        // again for every phrase, and one wrong guess turns a line of Arabic
-        // into an English "translation" in the middle of the note.
-        if (language.isEmpty && detected.isNotEmpty) {
-          language = detected;
-          recognizer.free();
-          recognizer = recognizerFor(language);
-        }
+        if (language.isEmpty) language = detected;
       }
     }
 
@@ -171,6 +196,9 @@ class SherpaWhisperStt implements SpeechToText {
     var done = 0;
     var lastReport = -1.0;
     for (final piece in pieces) {
+      // Lets a request to stop come in.
+      await Future<void>.delayed(Duration.zero);
+      if (stop) break;
       if (short != null) {
         final n = piece.length < total - done ? piece.length : total - done;
         short.setRange(done, done + n, piece);
@@ -189,17 +217,22 @@ class SherpaWhisperStt implements SpeechToText {
         lastReport = p;
       }
     }
-    vad.flush();
-    drain();
+    if (!stop) {
+      vad.flush();
+      drain();
+    }
 
     // Only when there is sound at all: Whisper invents text for silence.
-    if (chunks.isEmpty && short != null && hasAudibleSound(short, rate)) {
+    if (!stop && chunks.isEmpty && short != null && hasAudibleSound(short, rate)) {
       final text = _decode(recognizer, short, rate, (l) => language = language.isEmpty ? l : language);
       if (text.isNotEmpty) chunks.add((0, (total * 1000 / rate).round(), text));
     }
 
     vad.free();
     recognizer.free();
+    // Open, this port would keep the isolate alive.
+    control.close();
+    if (stop) return;
     job.out.send(1.0);
     job.out.send(_Out(language, chunks));
   }
@@ -218,16 +251,55 @@ class SherpaWhisperStt implements SpeechToText {
   }
 }
 
-/// Strips Whisper's habits: bracketed sound tags, repeated filler lines.
+final _soundTags = RegExp(r'\[[^\]]*\]|\([^)]*(music|موسيقى)[^)]*\)', caseSensitive: false);
+final _spaces = RegExp(r'\s+');
+final _letters = RegExp(r'\p{L}', unicode: true);
+final _notWords = RegExp(r'[^\p{L}\p{N}\s]', unicode: true);
+
+/// Sign-offs Whisper invents on silence, compared without case, punctuation
+/// or harakat: "Thank you" slipped through where "Thank you." didn't.
+const _signOffs = {
+  'thank you',
+  'thanks for watching',
+  'thank you for watching',
+  'شكرا لكم',
+  'شكرا للمشاهدة',
+  'ترجمة نانسي قنقر',
+  'اشتركوا في القناة',
+};
+
+/// Strips Whisper's habits: bracketed sound tags, invented sign-offs, and
+/// the same words over and over.
 String cleanWhisperText(String raw) {
-  var t = raw.replaceAll(RegExp(r'\[[^\]]*\]|\([^)]*(music|موسيقى)[^)]*\)', caseSensitive: false), ' ');
-  t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
-  // Hallucinated sign-offs on silence.
-  const junk = ['Thank you.', 'Thanks for watching!', 'شكرا لكم', 'ترجمة نانسي قنقر'];
-  if (junk.contains(t)) return '';
+  final t = raw.replaceAll(_soundTags, ' ').replaceAll(_spaces, ' ').trim();
+  if (_signOffs.contains(t.toLowerCase().replaceAll(_notWords, '').trim())) return '';
   // Output with no letters at all ("1/2\"", "...") is noise, not speech.
-  if (!RegExp(r'\p{L}', unicode: true).hasMatch(t)) return '';
-  return t;
+  if (!_letters.hasMatch(t)) return '';
+  return collapseLoops(t);
+}
+
+/// Whisper can get stuck and write the same few words over and over. A phrase
+/// repeated in a row more than people do ("no, no, no") is kept once.
+String collapseLoops(String text) {
+  final w = text.split(' ');
+  for (var n = 1; n <= 12; n++) {
+    final limit = n == 1 ? 6 : (n <= 3 ? 4 : 3);
+    bool repeats(int a, int b) {
+      for (var k = 0; k < n; k++) {
+        if (w[a + k] != w[b + k]) return false;
+      }
+      return true;
+    }
+
+    for (var i = 0; i + n * limit <= w.length; i++) {
+      var times = 1;
+      while (i + n * (times + 1) <= w.length && repeats(i, i + n * times)) {
+        times++;
+      }
+      if (times >= limit) w.removeRange(i + n, i + n * times);
+    }
+  }
+  return w.join(' ');
 }
 
 /// True when some 30 ms window is louder than a quiet room (RMS > 0.02).

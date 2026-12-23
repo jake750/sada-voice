@@ -65,9 +65,21 @@ abstract final class NoteExport {
   /// a path, so the receiving app saw the note's id. Share a copy named after
   /// the title instead.
   static Future<void> shareAudio(Note n, {String? title}) async {
-    final dir = Directory(p.join((await getTemporaryDirectory()).path, 'shared_audio'));
-    final copy = await namedCopy(File(n.audioPath), dir, '${safeFileName(title ?? '')}.wav');
+    final copy = await namedCopy(File(n.audioPath), await _sharedAudio(), '${safeFileName(title ?? '')}.wav');
     await SharePlus.instance.share(ShareParams(files: [XFile(copy.path, mimeType: 'audio/wav')], subject: title));
+  }
+
+  static Future<Directory> _sharedAudio() async => Directory(p.join((await getTemporaryDirectory()).path, 'shared_audio'));
+
+  /// Removes the copy made for the last share. It stayed on the phone after
+  /// its note was deleted, while the app said the audio was gone.
+  static Future<void> clearSharedAudio() async {
+    try {
+      final dir = await _sharedAudio();
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {
+      // Only a leftover: tried again at the next start or delete.
+    }
   }
 
   /// Copies [src] into an emptied [dir] as [name]; earlier shares are removed.

@@ -70,7 +70,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get statusFailed => 'Couldn’t process this note';
 
   @override
-  String get micFailed => 'Couldn\'t start the microphone. Try again';
+  String get micFailed => 'Couldn’t start the microphone. Try again.';
+
+  @override
+  String get recSaving => 'Saving';
+
+  @override
+  String get recNoSpace =>
+      'Not enough free storage to record. Free some space, then try again.';
+
+  @override
+  String get recCutShort =>
+      'Recording stopped by itself. What was recorded is saved.';
+
+  @override
+  String get recNotSaved =>
+      'Couldn’t save the note. Free some space, then close Sada and open it again to get the note back.';
+
+  @override
+  String get startFailedTitle => 'Couldn’t open your notes';
+
+  @override
+  String get startFailedBody =>
+      'Your recordings are still on this phone. Free some space, then try again.';
+
+  @override
+  String get notifChannel => 'Recording and processing';
+
+  @override
+  String get notifChannelBody =>
+      'Shown while Sada records or works on your notes';
 
   @override
   String get workNotes => 'Working on your notes';
@@ -83,6 +112,68 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get retranscribeEn => 'Transcribe again in English';
+
+  @override
+  String get redoTitle => 'Transcribe this note again?';
+
+  @override
+  String get redoBody =>
+      'The new text replaces this one, with any corrections you made, once it is ready. The audio stays.';
+
+  @override
+  String get redoAction => 'Transcribe';
+
+  @override
+  String get redoFailed =>
+      'Couldn’t transcribe this note again, so its earlier text is kept.';
+
+  @override
+  String get lineChanged =>
+      'This line changed while you were editing it, so your edit wasn’t saved.';
+
+  @override
+  String get deleteFailed => 'Couldn’t delete the audio. Try again.';
+
+  @override
+  String get shareFailed => 'Couldn’t share this note.';
+
+  @override
+  String get audioFailed => 'Couldn’t open the audio of this note.';
+
+  @override
+  String get noOpenTasks => 'No open tasks';
+
+  @override
+  String get clearSearch => 'Clear search';
+
+  @override
+  String get seekAudio => 'Position in the recording';
+
+  @override
+  String removeModelTitle(String name) {
+    return 'Remove $name?';
+  }
+
+  @override
+  String removeModelBody(String size) {
+    return 'This frees $size. To use the model again, you download it again.';
+  }
+
+  @override
+  String get wifiHint => 'This is a large download, so Wi-Fi is best.';
+
+  @override
+  String etaHours(int h, int m) {
+    return '$h h $m min';
+  }
+
+  @override
+  String etaMinutes(int m) {
+    return '$m min';
+  }
+
+  @override
+  String get etaSoon => 'less than a minute';
 
   @override
   String get errSpace => 'Not enough free storage for this model';
@@ -190,6 +281,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get summaryHeuristic =>
       'Quick summary made on this phone. Add a language model for better summaries.';
+
+  @override
+  String get summaryQuick => 'Quick summary made on this phone.';
 
   @override
   String get addModel => 'Add model';
@@ -319,7 +413,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'The file didn’t match its checksum, so it was removed. Try again.';
 
   @override
-  String get errStorage => 'Not enough free space on the phone.';
+  String get errStorage => 'Couldn’t save the file on this phone. Try again.';
 
   @override
   String get descWhisperBase =>
@@ -490,14 +584,5 @@ class AppLocalizationsEn extends AppLocalizations {
   String get play => 'Play';
 
   @override
-  String get tagsLabel => 'Tags';
-
-  @override
-  String get addTag => 'Add tag';
-
-  @override
   String get noteDeleted => 'Note deleted';
-
-  @override
-  String get undo => 'Undo';
 }

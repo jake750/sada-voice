@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
@@ -11,8 +12,29 @@ import 'package:sada/app/providers.dart';
 import 'package:sada/core/device.dart';
 import 'package:sada/features/ai/llama_engines.dart';
 import 'package:sada/features/models/model_catalog.dart';
+import 'package:sada/features/models/model_manager.dart';
 import 'package:sada/features/models/model_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// Writes nothing: notes what was asked, in order.
+class _FakeStore extends ModelStore {
+  _FakeStore(super.dir, this.whenAsked);
+  final Object Function(CancelToken cancel) whenAsked;
+  final log = <String>[];
+
+  @override
+  Future<void> download(ModelSpec spec, {required void Function(DownloadProgress) onProgress, CancelToken? cancel}) async {
+    log.add('download');
+    try {
+      await (whenAsked(cancel!) as Future<Object?>);
+    } finally {
+      log.add('let go');
+    }
+  }
+
+  @override
+  Future<void> remove(ModelSpec spec, {Set<String> keep = const {}}) async => log.add('remove');
+}
 
 void main() {
   late Directory tmp;
@@ -110,6 +132,123 @@ void main() {
       await expectLater(store.download(spec, onProgress: (_) {}), throwsA(isA<NotEnoughSpace>()));
       await server.close(force: true);
       expect(hits, isEmpty);
+    });
+
+    test('a whole file that was never marked is checked, not downloaded again', () async {
+      final (server, hits) = await serve({'/m': payload});
+      final f = ModelFile(name: 'm.bin', url: url(server, '/m'), bytes: payload.length, sha256: hash);
+      final spec = ModelSpec(id: 'm', kind: ModelKind.brain, name: 'M', ramGb: 1, files: [f]);
+      final store = ModelStore(Directory(p.join(tmp.path, 'm')));
+      await store.dir.create();
+      await File(store.pathOf(f)).writeAsBytes(payload);
+      expect(await store.isInstalled(spec), isFalse);
+      await store.download(spec, onProgress: (_) {});
+      expect(hits, isEmpty);
+      expect(await store.isInstalled(spec), isTrue);
+
+      // The right size but not the right bytes: that one is downloaded.
+      await File('${store.pathOf(f)}.sha256').delete();
+      await File(store.pathOf(f)).writeAsBytes(List.filled(payload.length, 7));
+      await store.download(spec, onProgress: (_) {});
+      await server.close(force: true);
+      expect(hits, {'/m': 1});
+      expect(File(store.pathOf(f)).readAsBytesSync(), payload);
+    });
+
+    test('a source that sends more than the file is left for a mirror', () async {
+      final (server, _) = await serve({'/endless': List.filled(payload.length * 40, 1), '/mirror': payload});
+      final f = ModelFile(name: 'm.bin', url: url(server, '/endless'), bytes: payload.length, sha256: hash, mirrors: [url(server, '/mirror')]);
+      final spec = ModelSpec(id: 'm', kind: ModelKind.brain, name: 'M', ramGb: 1, files: [f]);
+      final store = ModelStore(Directory(p.join(tmp.path, 'm')));
+      var most = 0;
+      await store.download(spec, onProgress: (d) => most = d.received > most ? d.received : most);
+      await server.close(force: true);
+      expect(most, payload.length);
+      expect(File(store.pathOf(f)).readAsBytesSync(), payload);
+    });
+  });
+
+  group('model manager', () {
+    Future<(ProviderContainer, _FakeStore)> open(Object Function(CancelToken) whenAsked) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = _FakeStore(tmp, whenAsked);
+      final c = ProviderContainer(
+        overrides: [
+          prefsProvider.overrideWithValue(await SharedPreferences.getInstance()),
+          appDirProvider.overrideWithValue(tmp),
+          modelStoreProvider.overrideWithValue(store),
+        ],
+      );
+      addTearDown(c.dispose);
+      await c.read(modelManagerProvider.notifier).ready;
+      return (c, store);
+    }
+
+    final cancelled = DioException(requestOptions: RequestOptions(), type: DioExceptionType.cancel);
+
+    test('deleting waits for the running download to let go of its files', () async {
+      final (c, store) = await open((cancel) async {
+        await cancel.whenCancel;
+        await Future<void>.delayed(const Duration(milliseconds: 30)); // the last bytes
+        throw cancelled;
+      });
+      final manager = c.read(modelManagerProvider.notifier);
+      final job = manager.download('whisper-base');
+      expect(c.read(modelManagerProvider)['whisper-base']!.phase, ModelPhase.downloading);
+      await manager.delete('whisper-base');
+      expect(store.log, ['download', 'let go', 'remove']);
+      expect(c.read(modelManagerProvider)['whisper-base']!.phase, ModelPhase.absent);
+      await job;
+    });
+
+    test('pausing while it waits to try again is a pause, at once', () async {
+      final (c, _) = await open((_) async => throw DioException(requestOptions: RequestOptions(), type: DioExceptionType.connectionError));
+      final manager = c.read(modelManagerProvider.notifier);
+      final sw = Stopwatch()..start();
+      final job = manager.download('whisper-base');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      manager.pause('whisper-base');
+      await job;
+      final state = c.read(modelManagerProvider)['whisper-base']!;
+      expect((state.phase, state.error), (ModelPhase.paused, null));
+      expect(sw.elapsedMilliseconds, lessThan(1500));
+    });
+
+    test('a second tap on download does not start a second one', () async {
+      final (c, store) = await open((cancel) async => Future<void>.delayed(const Duration(milliseconds: 20)));
+      final manager = c.read(modelManagerProvider.notifier);
+      await Future.wait([manager.download('whisper-base'), manager.download('whisper-base')]);
+      expect(store.log, ['download', 'let go']);
+      expect(manager.isInstalled('whisper-base'), isTrue);
+    });
+  });
+
+  group('choosing', () {
+    test('a downloaded model is used even when another one is picked', () {
+      bool only(String id) => id == 'qwen2.5-1.5b';
+      expect(modelInUse(ModelKind.brain, 'qwen3.5-0.8b', only), 'qwen2.5-1.5b');
+      expect(modelInUse(ModelKind.brain, 'qwen2.5-1.5b', only), 'qwen2.5-1.5b');
+      expect(modelInUse(ModelKind.brain, 'off', only), isNull);
+      expect(modelInUse(ModelKind.speech, 'whisper-base', only), isNull);
+    });
+
+    test('models leave two cores to the app', () {
+      expect([1, 2, 4, 6, 8, 12].map(modelThreads), [2, 2, 2, 4, 4, 4]);
+    });
+
+    test('settings this version does not know fall back instead of failing', () async {
+      SharedPreferences.setMockInitialValues({
+        'theme': 'sepia',
+        'locale': 'xx',
+        'speechLanguage': 'xx',
+        'speechModel': 'whisper-giant',
+        'brainModel': 'gone',
+      });
+      final c = ProviderContainer(overrides: [prefsProvider.overrideWithValue(await SharedPreferences.getInstance())]);
+      addTearDown(c.dispose);
+      final s = c.read(settingsProvider);
+      expect((s.themeMode, s.localeCode, s.speechLanguage), (ThemeMode.system, null, 'auto'));
+      expect((s.speechModelId, s.brainModelId), ('whisper-base', 'qwen3.5-0.8b'));
     });
   });
 

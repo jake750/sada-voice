@@ -64,9 +64,24 @@ class ModelStore {
   Future<bool> isFileReady(ModelFile f) async {
     final file = File(pathOf(f));
     final mark = File('${file.path}.sha256');
-    if (!await file.exists() || !await mark.exists()) return false;
+    if (!await mark.exists() || !await file.exists()) return false;
     return (await mark.readAsString()).trim() == f.sha256 && await file.length() == f.bytes;
   }
+
+  /// A whole file without its mark: the app was closed between moving it into
+  /// place and marking it. It is checked again instead of downloaded again.
+  Future<bool> _adopt(ModelFile f) async {
+    final file = File(pathOf(f));
+    if (!await _unmarked(file, f)) return false;
+    if (await sha256OfFile(file.path) != f.sha256) {
+      await file.delete();
+      return false;
+    }
+    await File('${file.path}.sha256').writeAsString(f.sha256);
+    return true;
+  }
+
+  Future<bool> _unmarked(File file, ModelFile f) async => await file.exists() && await file.length() == f.bytes;
 
   Future<bool> isInstalled(ModelSpec spec) async {
     for (final f in spec.files) {
@@ -87,7 +102,7 @@ class ModelStore {
   Future<int> bytesOnDisk(ModelSpec spec) async {
     var n = 0;
     for (final f in spec.files) {
-      if (await isFileReady(f)) {
+      if (await isFileReady(f) || await _unmarked(File(pathOf(f)), f)) {
         n += f.bytes;
       } else {
         final part = File('${pathOf(f)}.part');
@@ -134,7 +149,7 @@ class ModelStore {
   }
 
   Future<void> _ensure(ModelFile f, CancelToken? cancel, int doneBefore, int total, void Function(DownloadProgress) onProgress) async {
-    if (await isFileReady(f)) return;
+    if (await isFileReady(f) || await _adopt(f)) return;
     await _fetch(f, cancel, doneBefore, total, onProgress);
   }
 
@@ -187,18 +202,22 @@ class ModelStore {
     if (res.statusCode == 200 && have > 0) {
       have = 0; // Server ignored Range: start over.
     }
-    final sink = part.openWrite(mode: have > 0 ? FileMode.append : FileMode.write);
+    // Each piece is on disk before the next one is taken: with a sink, a
+    // network faster than the storage piled the difference up in memory.
+    final out = await part.open(mode: have > 0 ? FileMode.append : FileMode.write);
     var got = have;
     onBytes(got);
     try {
       await for (final chunk in res.data!.stream.timeout(stallTimeout)) {
-        sink.add(chunk);
+        await out.writeFrom(chunk);
         got += chunk.length;
+        // More than the file is long: not the file. The hash turns it away,
+        // but there is no need to fill the phone first.
+        if (got > f.bytes) break;
         onBytes(got);
       }
     } finally {
-      await sink.flush();
-      await sink.close();
+      await out.close();
     }
   }
 

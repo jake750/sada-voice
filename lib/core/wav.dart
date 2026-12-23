@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 /// Where the samples of a PCM WAV file are and how they are laid out.
@@ -102,6 +103,65 @@ Future<Duration?> repairWav(File file) async {
     await raf.writeFrom(wavHeader(data));
     await raf.flush();
     return Duration(microseconds: data * 1000000 ~/ (sadaWavRate * 2));
+  } finally {
+    await raf.close();
+  }
+}
+
+/// Maps dBFS (-60..0) to a perceptual 0..1 level for the waveform.
+double levelFromDb(double db) {
+  if (db.isNaN || db.isInfinite) return 0;
+  final x = ((db + 55) / 55).clamp(0.0, 1.0);
+  return math.pow(x, 1.6).toDouble();
+}
+
+/// Downsamples a long level history to [n] peaks for the card preview.
+List<double> downsample(List<double> levels, int n) {
+  if (levels.isEmpty) return const [];
+  if (levels.length <= n) return levels;
+  final out = <double>[];
+  final step = levels.length / n;
+  for (var i = 0; i < n; i++) {
+    final from = (i * step).floor();
+    final to = math.min(levels.length, ((i + 1) * step).ceil());
+    out.add(levels.sublist(from, to).reduce(math.max));
+  }
+  return out;
+}
+
+/// The [n] preview bars of a recording, read from the file itself, for a
+/// take whose live levels are gone (the app was killed while recording).
+/// Only a few short windows per bar are read, so an hour takes no longer
+/// than a minute. Empty when the file is not usable.
+Future<List<double>> wavPeaks(File file, {int n = 48, int windowsPerBar = 8}) async {
+  if (!await file.exists()) return const [];
+  final length = await file.length();
+  final raf = await file.open();
+  try {
+    final info = parseWav(await raf.read(length < 4096 ? length : 4096), length);
+    if (info == null) return const [];
+    final frameBytes = info.channels * 2;
+    final frames = info.dataBytes ~/ frameBytes;
+    if (frames == 0) return const [];
+    final window = info.sampleRate ~/ 20; // 50 ms
+    final out = <double>[];
+    for (var bar = 0; bar < n; bar++) {
+      final from = frames * bar ~/ n;
+      final to = frames * (bar + 1) ~/ n;
+      var peak = 0;
+      for (var w = 0; w < windowsPerBar; w++) {
+        final at = from + (to - from) * w ~/ windowsPerBar;
+        final count = math.min(window, to - at);
+        if (count <= 0) continue;
+        await raf.setPosition(info.dataOffset + at * frameBytes);
+        final samples = ByteData.sublistView(await raf.read(count * frameBytes));
+        for (var i = 0; i + 1 < samples.lengthInBytes; i += 2) {
+          peak = math.max(peak, samples.getInt16(i, Endian.little).abs());
+        }
+      }
+      out.add(peak == 0 ? 0.0 : levelFromDb(20 * math.log(peak / 32768) / math.ln10));
+    }
+    return out;
   } finally {
     await raf.close();
   }

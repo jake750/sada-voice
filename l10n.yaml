@@ -3,3 +3,6 @@ template-arb-file: app_en.arb
 output-localization-file: app_localizations.dart
 output-dir: lib/l10n/gen
 nullable-getter: false
+# The first locale is what a phone set to neither language gets. Without this
+# the list is alphabetical, so a phone in Spanish or French opened in Arabic.
+preferred-supported-locales: [en]

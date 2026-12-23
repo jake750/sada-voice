@@ -165,3 +165,14 @@ const modelCatalog = <ModelSpec>[
 
 ModelSpec modelById(String id) => modelCatalog.firstWhere((m) => m.id == id);
 Iterable<ModelSpec> modelsOf(ModelKind kind) => modelCatalog.where((m) => m.kind == kind);
+
+/// The model of [kind] Sada works with: the one [chosen] in settings when it
+/// is installed, else another installed one, so a model someone downloaded is
+/// never left unused. Null when there is none, or when it was turned 'off'.
+String? modelInUse(ModelKind kind, String chosen, bool Function(String id) installed) {
+  if (chosen == 'off') return null;
+  for (final id in [chosen, ...modelsOf(kind).map((m) => m.id)]) {
+    if (installed(id)) return id;
+  }
+  return null;
+}

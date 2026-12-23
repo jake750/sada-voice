@@ -35,7 +35,7 @@ class ModelsScreen extends ConsumerWidget {
               children: [
                 Icon(s.$3, size: 18, color: context.palette.textSecondary),
                 const SizedBox(width: Space.sm),
-                Text(s.$2, style: context.text.titleMedium),
+                Expanded(child: Text(s.$2, style: context.text.titleMedium)),
               ],
             ),
             const SizedBox(height: Space.md),
@@ -59,25 +59,41 @@ String modelDescription(AppLocalizations l, String id) => switch (id) {
       _ => l.descEmbedding,
     };
 
+/// Whether Sada works with [spec] right now: what the engines loaded, not
+/// what the settings say, which could be a model that isn't there.
+bool _inUse(WidgetRef ref, ModelSpec spec) => ref.watch(
+      enginesProvider.select(
+        (e) => switch (spec.kind) {
+          ModelKind.speech => e.speechModelId == spec.id,
+          ModelKind.brain => e.brain.id == spec.id,
+          ModelKind.search => e.embedder != null,
+        },
+      ),
+    );
+
+/// From here on a download is worth waiting for Wi-Fi.
+const _largeDownload = 300 * 1024 * 1024;
+
 class ModelCard extends ConsumerWidget {
-  const ModelCard({super.key, required this.spec, this.compact = false});
+  const ModelCard({super.key, required this.spec});
   final ModelSpec spec;
-  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final p = context.palette;
-    final st = ref.watch(modelManagerProvider.select((m) => m[spec.id])) ?? const ModelState(ModelPhase.absent);
-    final settings = ref.watch(settingsProvider);
+    // Only what the card shows: the row below follows the download itself,
+    // twice a second.
+    final (installed, waiting) = ref.watch(
+      modelManagerProvider.select((m) {
+        final s = m[spec.id];
+        return (s?.installed ?? false, !(s?.installed ?? false) && !(s?.active ?? false));
+      }),
+    );
     final selectable = spec.kind != ModelKind.search;
     final ram = ref.watch(deviceRamProvider).value;
     final tooBig = tooBigForPhone(spec.ramGb, ram);
-    final inUse = switch (spec.kind) {
-      ModelKind.speech => settings.speechModelId == spec.id,
-      ModelKind.brain => settings.brainModelId == spec.id,
-      ModelKind.search => settings.smartSearch,
-    };
+    final inUse = _inUse(ref, spec);
 
     return AnimatedContainer(
       duration: Motion.of(context, Motion.calmDuration),
@@ -85,7 +101,7 @@ class ModelCard extends ConsumerWidget {
       decoration: BoxDecoration(
         color: p.surface,
         borderRadius: BorderRadius.circular(Radii.card),
-        border: Border.all(color: st.installed && inUse ? p.textPrimary.withValues(alpha: .5) : p.hairline, width: st.installed && inUse ? 1.5 : 1),
+        border: Border.all(color: installed && inUse ? p.textPrimary.withValues(alpha: .5) : p.hairline, width: installed && inUse ? 1.5 : 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -99,9 +115,9 @@ class ModelCard extends ConsumerWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(spec.name, style: context.text.titleMedium),
-                    if (st.installed && inUse && selectable)
+                    if (installed && inUse && selectable)
                       _Badge(text: l.inUse, color: p.success)
-                    else if (spec.recommended && !st.installed && !tooBig)
+                    else if (spec.recommended && !installed && !tooBig)
                       _Badge(text: l.recommended, color: p.textSecondary),
                   ],
                 ),
@@ -110,15 +126,17 @@ class ModelCard extends ConsumerWidget {
               Text(formatBytes(spec.bytes), style: context.text.labelMedium?.merge(monoFigures)),
             ],
           ),
-          if (!compact) ...[
+          const SizedBox(height: Space.xs),
+          Text(modelDescription(l, spec.id), style: context.text.bodyMedium),
+          const SizedBox(height: Space.xs),
+          Text('${l.ramNeeded(spec.ramGb)} · ${ltr(spec.license)}', style: context.text.labelSmall),
+          if (waiting && spec.bytes >= _largeDownload) ...[
             const SizedBox(height: Space.xs),
-            Text(modelDescription(l, spec.id), style: context.text.bodyMedium),
-            const SizedBox(height: Space.xs),
-            Text('${l.ramNeeded(spec.ramGb)} · ${spec.license}', style: context.text.labelSmall),
+            Text(l.wifiHint, style: context.text.labelSmall),
           ],
           // Offered, but not hidden: the user decides. If it does run out
           // of memory, the note falls back to the built-in summary.
-          if (tooBig && !st.installed) ...[
+          if (tooBig && !installed) ...[
             const SizedBox(height: Space.sm),
             Text(
               l.tooBigForPhone((ram! / (1 << 30)).toStringAsFixed(1)),
@@ -142,13 +160,7 @@ class ModelDownloadRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final st = ref.watch(modelManagerProvider.select((m) => m[spec.id])) ?? const ModelState(ModelPhase.absent);
-    final settings = ref.watch(settingsProvider);
     final mgr = ref.read(modelManagerProvider.notifier);
-    final inUse = switch (spec.kind) {
-      ModelKind.speech => settings.speechModelId == spec.id,
-      ModelKind.brain => settings.brainModelId == spec.id,
-      ModelKind.search => settings.smartSearch,
-    };
     return AnimatedSize(
       duration: Motion.of(context, Motion.softDuration),
       curve: Motion.calm,
@@ -156,11 +168,11 @@ class ModelDownloadRow extends ConsumerWidget {
       child: _Actions(
         spec: spec,
         st: st,
-        inUse: inUse,
+        inUse: _inUse(ref, spec),
         selectable: spec.kind != ModelKind.search,
         onDownload: () => mgr.download(spec.id),
         onPause: () => mgr.pause(spec.id),
-        onDelete: () => mgr.delete(spec.id),
+        onDelete: () => _remove(context, mgr, st),
         onUse: () {
           final s = ref.read(settingsProvider.notifier);
           spec.kind == ModelKind.speech ? s.setSpeechModel(spec.id) : s.setBrainModel(spec.id);
@@ -168,6 +180,35 @@ class ModelDownloadRow extends ConsumerWidget {
       ),
     );
   }
+
+  /// Asks first: one stray tap threw away a download of up to 1.1 GB.
+  Future<void> _remove(BuildContext context, ModelManager mgr, ModelState st) async {
+    final l = AppLocalizations.of(context);
+    final danger = context.palette.danger;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.removeModelTitle(spec.name)),
+        content: Text(l.removeModelBody(formatBytes(st.received))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(l.cancel)),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: danger),
+            child: Text(l.remove),
+          ),
+        ],
+      ),
+    );
+    if (ok ?? false) await mgr.delete(spec.id);
+  }
+}
+
+/// "5 min", in the app's language. Rounded up: the last minute isn't "0 min".
+String _eta(AppLocalizations l, Duration d) {
+  if (d.inSeconds < 60) return l.etaSoon;
+  final minutes = (d.inSeconds / 60).ceil();
+  return minutes < 60 ? l.etaMinutes(minutes) : l.etaHours(minutes ~/ 60, minutes % 60);
 }
 
 class _Actions extends StatelessWidget {
@@ -197,17 +238,29 @@ class _Actions extends StatelessWidget {
     final p = context.palette;
     switch (st.phase) {
       case ModelPhase.installed:
-        return Row(
+        // At a large text size the buttons take a line of their own.
+        return Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Icon(Icons.check_circle_rounded, size: 18, color: p.success),
-            const SizedBox(width: Space.sm),
-            Text(l.ready, style: context.text.labelLarge),
-            const Spacer(),
-            TextButton(onPressed: onDelete, style: TextButton.styleFrom(foregroundColor: p.textSecondary), child: Text(l.remove)),
-            if (selectable && !inUse) ...[
-              const SizedBox(width: Space.sm),
-              OutlinedButton(onPressed: onUse, child: Text(l.use)),
-            ],
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.check_circle_rounded, size: 18, color: p.success),
+                const SizedBox(width: Space.sm),
+                Text(l.ready, style: context.text.labelLarge),
+              ],
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton(onPressed: onDelete, style: TextButton.styleFrom(foregroundColor: p.textSecondary), child: Text(l.remove)),
+                if (selectable && !inUse) ...[
+                  const SizedBox(width: Space.sm),
+                  OutlinedButton(onPressed: onUse, child: Text(l.use)),
+                ],
+              ],
+            ),
           ],
         );
       case ModelPhase.downloading:
@@ -235,7 +288,7 @@ class _Actions extends StatelessWidget {
                   child: Text(
                     st.phase == ModelPhase.verifying
                         ? l.verifying
-                        : '${ltr('${formatBytes(st.received)} / ${formatBytes(st.total)}')}${eta != null ? ' · ${l.timeLeft(formatEta(eta))}' : ''}',
+                        : '${ltr('${formatBytes(st.received)} / ${formatBytes(st.total)}')}${eta != null ? ' · ${l.timeLeft(_eta(l, eta))}' : ''}',
                     style: context.text.labelMedium?.merge(monoFigures).copyWith(fontFamily: 'Plex'),
                   ),
                 ),
@@ -270,16 +323,15 @@ class _Actions extends StatelessWidget {
               Text(err, style: context.text.bodySmall?.copyWith(color: p.danger)),
               const SizedBox(height: Space.sm),
             ],
-            Row(
+            if (partial) Text(ltr('${formatBytes(st.received)} / ${formatBytes(st.total)}'), style: context.text.labelMedium),
+            // Buttons go to a second line instead of off the card.
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: Space.sm,
               children: [
                 if (partial)
-                  Text(ltr('${formatBytes(st.received)} / ${formatBytes(st.total)}'), style: context.text.labelMedium)
-                else
-                  const SizedBox.shrink(),
-                const Spacer(),
-                if (partial)
                   TextButton(onPressed: onDelete, style: TextButton.styleFrom(foregroundColor: p.textSecondary), child: Text(l.remove)),
-                const SizedBox(width: Space.sm),
                 FilledButton.icon(
                   onPressed: onDownload,
                   icon: Icon(st.phase == ModelPhase.failed ? Icons.refresh_rounded : Icons.download_rounded, size: 18),
@@ -304,7 +356,7 @@ class _Badge extends StatelessWidget {
         children: [
           Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
           const SizedBox(width: Space.xs + 2),
-          Text(text, style: context.text.labelSmall?.copyWith(color: color)),
+          Flexible(child: Text(text, style: context.text.labelSmall?.copyWith(color: color))),
         ],
       );
 }

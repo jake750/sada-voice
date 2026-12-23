@@ -1,12 +1,18 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
+
+/// Makes the player of a note; tests swap in one without the platform.
+final noteAudioFactoryProvider =
+    Provider<NoteAudio Function(String path, {double initialSpeed, void Function(double speed)? onSpeed})>((ref) => NoteAudio.new);
 
 /// Thin wrapper over just_audio that exposes ValueListenables, so only the
 /// widgets that show time rebuild on every position tick.
 class NoteAudio {
-  NoteAudio(this.path) {
+  /// Starts at [initialSpeed]; [onSpeed] hears when the user picks another.
+  NoteAudio(this.path, {double initialSpeed = 1, this.onSpeed}) : speed = ValueNotifier(initialSpeed) {
     _subs.addAll([
       _player.positionStream.listen((p) => position.value = p.inMilliseconds),
       _player.durationStream.listen((d) {
@@ -23,37 +29,54 @@ class NoteAudio {
   }
 
   final String path;
+  final void Function(double speed)? onSpeed;
   final _player = AudioPlayer();
   final _subs = <StreamSubscription<Object?>>[];
+  Future<void>? _loading;
   bool _loaded = false;
+  bool _disposed = false;
 
   final position = ValueNotifier<int>(0);
   final duration = ValueNotifier<int>(0);
   final playing = ValueNotifier<bool>(false);
-  final speed = ValueNotifier<double>(1);
+  final ValueNotifier<double> speed;
+
+  /// The file is gone or can't be read.
   final error = ValueNotifier<bool>(false);
 
-  Future<void> load({int? knownDurationMs}) async {
+  Future<void> load({int? knownDurationMs}) => _loading ??= _load(knownDurationMs);
+
+  Future<void> _load(int? knownDurationMs) async {
     if (knownDurationMs != null && knownDurationMs > 0) duration.value = knownDurationMs;
     try {
       await _player.setFilePath(path);
+      if (speed.value != 1) await _player.setSpeed(speed.value);
       _loaded = true;
     } catch (_) {
-      error.value = true;
+      // Also thrown when the screen closes while the file is loading.
+      if (!_disposed) error.value = true;
     }
   }
 
+  /// Play tapped while the file is still loading waits for it: the tap used
+  /// to be lost.
+  Future<bool> _ready() async {
+    await _loading;
+    return _loaded && !_disposed;
+  }
+
   Future<void> toggle() async {
-    if (!_loaded) return;
+    if (!await _ready()) return;
     _player.playing ? await _player.pause() : unawaited(_player.play());
   }
 
   Future<void> seekMs(int ms, {bool play = false}) async {
-    if (!_loaded) return;
-    final clamped = ms.clamp(0, duration.value == 0 ? ms : duration.value);
-    position.value = clamped;
-    await _player.seek(Duration(milliseconds: clamped));
-    if (play && !_player.playing) unawaited(_player.play());
+    if (!await _ready()) return;
+    final end = duration.value;
+    final to = ms < 0 ? 0 : (end > 0 && ms > end ? end : ms);
+    position.value = to;
+    await _player.seek(Duration(milliseconds: to));
+    if (play && !_disposed && !_player.playing) unawaited(_player.play());
   }
 
   Future<void> skip(int deltaMs) => seekMs(position.value + deltaMs);
@@ -62,10 +85,12 @@ class NoteAudio {
     const steps = [1.0, 1.25, 1.5, 2.0, 0.75];
     final next = steps[(steps.indexOf(speed.value) + 1) % steps.length];
     speed.value = next;
+    onSpeed?.call(next);
     await _player.setSpeed(next);
   }
 
   Future<void> dispose() async {
+    _disposed = true;
     for (final s in _subs) {
       await s.cancel();
     }

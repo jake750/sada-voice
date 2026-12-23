@@ -91,8 +91,8 @@ abstract class AppLocalizations {
 
   /// A list of this localizations delegate's supported locales.
   static const List<Locale> supportedLocales = <Locale>[
-    Locale('ar'),
     Locale('en'),
+    Locale('ar'),
   ];
 
   /// No description provided for @appName.
@@ -206,8 +206,56 @@ abstract class AppLocalizations {
   /// No description provided for @micFailed.
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t start the microphone. Try again'**
+  /// **'Couldn’t start the microphone. Try again.'**
   String get micFailed;
+
+  /// No description provided for @recSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving'**
+  String get recSaving;
+
+  /// No description provided for @recNoSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough free storage to record. Free some space, then try again.'**
+  String get recNoSpace;
+
+  /// No description provided for @recCutShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Recording stopped by itself. What was recorded is saved.'**
+  String get recCutShort;
+
+  /// No description provided for @recNotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t save the note. Free some space, then close Sada and open it again to get the note back.'**
+  String get recNotSaved;
+
+  /// No description provided for @startFailedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t open your notes'**
+  String get startFailedTitle;
+
+  /// No description provided for @startFailedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your recordings are still on this phone. Free some space, then try again.'**
+  String get startFailedBody;
+
+  /// No description provided for @notifChannel.
+  ///
+  /// In en, this message translates to:
+  /// **'Recording and processing'**
+  String get notifChannel;
+
+  /// No description provided for @notifChannelBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Shown while Sada records or works on your notes'**
+  String get notifChannelBody;
 
   /// No description provided for @workNotes.
   ///
@@ -232,6 +280,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Transcribe again in English'**
   String get retranscribeEn;
+
+  /// No description provided for @redoTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Transcribe this note again?'**
+  String get redoTitle;
+
+  /// No description provided for @redoBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The new text replaces this one, with any corrections you made, once it is ready. The audio stays.'**
+  String get redoBody;
+
+  /// No description provided for @redoAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Transcribe'**
+  String get redoAction;
+
+  /// No description provided for @redoFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t transcribe this note again, so its earlier text is kept.'**
+  String get redoFailed;
+
+  /// No description provided for @lineChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'This line changed while you were editing it, so your edit wasn’t saved.'**
+  String get lineChanged;
+
+  /// No description provided for @deleteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t delete the audio. Try again.'**
+  String get deleteFailed;
+
+  /// No description provided for @shareFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t share this note.'**
+  String get shareFailed;
+
+  /// No description provided for @audioFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t open the audio of this note.'**
+  String get audioFailed;
+
+  /// No description provided for @noOpenTasks.
+  ///
+  /// In en, this message translates to:
+  /// **'No open tasks'**
+  String get noOpenTasks;
+
+  /// No description provided for @clearSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get clearSearch;
+
+  /// No description provided for @seekAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Position in the recording'**
+  String get seekAudio;
+
+  /// No description provided for @removeModelTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name}?'**
+  String removeModelTitle(String name);
+
+  /// No description provided for @removeModelBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This frees {size}. To use the model again, you download it again.'**
+  String removeModelBody(String size);
+
+  /// No description provided for @wifiHint.
+  ///
+  /// In en, this message translates to:
+  /// **'This is a large download, so Wi-Fi is best.'**
+  String get wifiHint;
+
+  /// No description provided for @etaHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{h} h {m} min'**
+  String etaHours(int h, int m);
+
+  /// No description provided for @etaMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{m} min'**
+  String etaMinutes(int m);
+
+  /// No description provided for @etaSoon.
+  ///
+  /// In en, this message translates to:
+  /// **'less than a minute'**
+  String get etaSoon;
 
   /// No description provided for @errSpace.
   ///
@@ -412,6 +562,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Quick summary made on this phone. Add a language model for better summaries.'**
   String get summaryHeuristic;
+
+  /// No description provided for @summaryQuick.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick summary made on this phone.'**
+  String get summaryQuick;
 
   /// No description provided for @addModel.
   ///
@@ -650,7 +806,7 @@ abstract class AppLocalizations {
   /// No description provided for @errStorage.
   ///
   /// In en, this message translates to:
-  /// **'Not enough free space on the phone.'**
+  /// **'Couldn’t save the file on this phone. Try again.'**
   String get errStorage;
 
   /// No description provided for @descWhisperBase.
@@ -923,29 +1079,11 @@ abstract class AppLocalizations {
   /// **'Play'**
   String get play;
 
-  /// No description provided for @tagsLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Tags'**
-  String get tagsLabel;
-
-  /// No description provided for @addTag.
-  ///
-  /// In en, this message translates to:
-  /// **'Add tag'**
-  String get addTag;
-
   /// No description provided for @noteDeleted.
   ///
   /// In en, this message translates to:
   /// **'Note deleted'**
   String get noteDeleted;
-
-  /// No description provided for @undo.
-  ///
-  /// In en, this message translates to:
-  /// **'Undo'**
-  String get undo;
 }
 
 class _AppLocalizationsDelegate

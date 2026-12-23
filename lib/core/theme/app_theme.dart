@@ -31,7 +31,8 @@ abstract final class AppTheme {
 
     // Hierarchy from size and colour, weights 400/500 only.
     final text = TextTheme(
-      displaySmall: TextStyle(fontSize: 34, height: 1.15, fontWeight: FontWeight.w500, color: p.textPrimary, letterSpacing: -0.4),
+      // No tightening: it pulls joined Arabic letters into each other.
+      displaySmall: TextStyle(fontSize: 34, height: 1.15, fontWeight: FontWeight.w500, color: p.textPrimary),
       headlineSmall: TextStyle(fontSize: 24, height: 1.25, fontWeight: FontWeight.w500, color: p.textPrimary),
       titleLarge: TextStyle(fontSize: 20, height: 1.3, fontWeight: FontWeight.w500, color: p.textPrimary),
       titleMedium: TextStyle(fontSize: 16, height: 1.35, fontWeight: FontWeight.w500, color: p.textPrimary),
@@ -109,26 +110,10 @@ abstract final class AppTheme {
           borderSide: BorderSide(color: p.accent, width: 1.5),
         ),
       ),
-      chipTheme: ChipThemeData(
-        backgroundColor: p.raised,
-        selectedColor: p.textPrimary,
-        labelStyle: text.labelMedium,
-        secondaryLabelStyle: text.labelMedium?.copyWith(color: p.canvas),
-        side: BorderSide.none,
-        shape: StadiumBorder(side: BorderSide(color: p.hairline)),
-        showCheckmark: false,
-        padding: const EdgeInsets.symmetric(horizontal: Space.sm),
-      ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? p.onAccent : p.textMuted),
         trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? p.accent : p.raised),
         trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
-      ),
-      checkboxTheme: CheckboxThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        side: BorderSide(color: p.textMuted, width: 1.5),
-        fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? p.success : Colors.transparent),
-        checkColor: WidgetStateProperty.all(p.surface),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: p.accent,
@@ -190,17 +175,67 @@ class _SadaPageTransition extends PageTransitionsBuilder {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) {
+  ) =>
+      _FadeRise(animation: animation, secondary: secondaryAnimation, child: child);
+}
+
+/// Keeps the curved animations for as long as the page lives: a route builds
+/// its transition again on every frame, and each time two new ones stayed
+/// attached to it.
+class _FadeRise extends StatefulWidget {
+  const _FadeRise({required this.animation, required this.secondary, required this.child});
+  final Animation<double> animation;
+  final Animation<double> secondary;
+  final Widget child;
+
+  @override
+  State<_FadeRise> createState() => _FadeRiseState();
+}
+
+class _FadeRiseState extends State<_FadeRise> {
+  late CurvedAnimation _curved;
+  late CurvedAnimation _under;
+
+  void _attach() {
+    _curved = CurvedAnimation(parent: widget.animation, curve: Motion.calm, reverseCurve: Curves.easeInCubic);
+    _under = CurvedAnimation(parent: widget.secondary, curve: Motion.calm);
+  }
+
+  void _detach() {
+    _curved.dispose();
+    _under.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _attach();
+  }
+
+  @override
+  void didUpdateWidget(_FadeRise old) {
+    super.didUpdateWidget(old);
+    if (old.animation == widget.animation && old.secondary == widget.secondary) return;
+    _detach();
+    _attach();
+  }
+
+  @override
+  void dispose() {
+    _detach();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final reduced = Motion.reduced(context);
-    final curved = CurvedAnimation(parent: animation, curve: Motion.calm, reverseCurve: Curves.easeInCubic);
-    final under = CurvedAnimation(parent: secondaryAnimation, curve: Motion.calm);
     return FadeTransition(
-      opacity: curved,
+      opacity: _curved,
       child: SlideTransition(
-        position: Tween(begin: Offset(0, reduced ? 0 : .04), end: Offset.zero).animate(curved),
+        position: Tween(begin: Offset(0, reduced ? 0 : .04), end: Offset.zero).animate(_curved),
         child: ScaleTransition(
-          scale: Tween(begin: 1.0, end: reduced ? 1.0 : .98).animate(under),
-          child: child,
+          scale: Tween(begin: 1.0, end: reduced ? 1.0 : .98).animate(_under),
+          child: widget.child,
         ),
       ),
     );

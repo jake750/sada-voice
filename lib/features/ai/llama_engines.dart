@@ -1,10 +1,9 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:llamadart/llamadart.dart';
 
+import '../../core/device.dart';
 import 'embedder.dart';
 import 'note_brain.dart';
 
@@ -72,15 +71,13 @@ LazyModel<LlamaEngine> _lazyEngine(String path, ModelParams params) => LazyModel
       (e) => e.dispose(),
     );
 
-int _threads() => math.max(2, math.min(4, Platform.numberOfProcessors - 2));
-
 /// Summary, tasks and tags from a small instruct model, with JSON-schema
 /// constrained output. Falls back to [HeuristicBrain] if the reply is unusable.
 class LlamaBrain implements NoteBrain {
   LlamaBrain({required this.modelId, required String path})
       : _engine = _lazyEngine(
           path,
-          ModelParams(contextSize: 4096, gpuLayers: 0, numberOfThreads: _threads(), numberOfThreadsBatch: _threads()),
+          ModelParams(contextSize: 4096, gpuLayers: 0, numberOfThreads: modelThreads(), numberOfThreadsBatch: modelThreads()),
         );
 
   final String modelId;
@@ -91,7 +88,7 @@ class LlamaBrain implements NoteBrain {
 
   @override
   Future<BrainOutput> think(String transcript, {String? language}) async {
-    if (transcript.trim().split(RegExp(r'\s+')).length < 6) {
+    if (!BrainPrompt.worthAsking(transcript)) {
       return const HeuristicBrain().think(transcript, language: language);
     }
     final raw = await _engine.use(
@@ -124,7 +121,7 @@ class LlamaEmbedder implements Embedder {
             microBatchSize: 1024,
             preferredBackend: GpuBackend.cpu,
             gpuLayers: 0,
-            numberOfThreads: _threads(),
+            numberOfThreads: modelThreads(),
           ),
         );
 

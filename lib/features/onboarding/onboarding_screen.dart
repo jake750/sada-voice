@@ -13,11 +13,35 @@ import '../recorder/background_service.dart';
 /// One calm screen, then straight to recording. No account. The mic and
 /// notification permissions are asked on the way out, so no dialog pops up
 /// once the first recording has started.
-class OnboardingScreen extends ConsumerWidget {
+class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
+}
+
+class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
+  bool _leaving = false;
+
+  Future<void> _start() async {
+    // A second tap while the phone was asking opened the home screen twice.
+    if (_leaving) return;
+    setState(() => _leaving = true);
+    final prefs = ref.read(prefsProvider);
+    try {
+      await Permission.microphone.request();
+      await askNotificationsOnce(prefs);
+    } catch (e) {
+      // The record screen asks again; no one should be held up here.
+      debugPrint('could not ask for permissions: $e');
+    }
+    if (!mounted) return;
+    ref.read(settingsProvider.notifier).markOnboarded();
+    await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => const HomeScreen()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final p = context.palette;
     final points = [
@@ -86,17 +110,7 @@ class OnboardingScreen extends ConsumerWidget {
                     index: 6,
                     child: SizedBox(
                       width: double.infinity,
-                      child: FilledButton(
-                        onPressed: () async {
-                          await Permission.microphone.request();
-                          await askNotificationsOnce(ref.read(prefsProvider));
-                          ref.read(settingsProvider.notifier).markOnboarded();
-                          if (context.mounted) {
-                            Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => const HomeScreen()));
-                          }
-                        },
-                        child: Text(l.onbCta),
-                      ),
+                      child: FilledButton(onPressed: _leaving ? null : _start, child: Text(l.onbCta)),
                     ),
                   ),
                   const SizedBox(height: Space.xxl),

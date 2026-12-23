@@ -5,15 +5,16 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:path/path.dart' as p;
 import 'package:sada/core/format.dart';
+import 'package:sada/core/wav.dart';
 import 'package:sada/data/note_repository.dart';
 import 'package:sada/domain/note.dart';
 import 'package:sada/features/ai/transcript_timing.dart';
 import 'package:sada/features/export/export.dart';
 import 'package:sada/features/models/model_catalog.dart';
 import 'package:sada/features/models/model_store.dart';
-import 'package:sada/features/recorder/recorder_controller.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sada/app/providers.dart';
@@ -46,6 +47,23 @@ void main() {
     expect(westernDigits('٢:٢٣ م'), '2:23 م');
     expect(westernDigits('0:28'), '0:28');
     expect(hashTag('budget'), '\u2068#budget\u2069');
+  });
+
+  test('days and times read the way the phone is set', () async {
+    await initializeDateFormatting();
+    final now = DateTime(2026, 12, 23, 9);
+    String day(DateTime d) => dayLabel(d, locale: 'en', today: 'Today', yesterday: 'Yesterday', now: now);
+    expect(day(DateTime(2026, 12, 23, 0, 5)), 'Today');
+    expect(day(DateTime(2026, 12, 22, 23, 59)), 'Yesterday');
+    expect(day(DateTime(2026, 12, 18)), 'Friday');
+    expect(day(DateTime(2026, 12, 16)), 'December 16');
+    expect(day(DateTime(2025, 12, 23)), 'December 23, 2025');
+    // A clock that was set back leaves notes from the future.
+    expect(day(DateTime(2026, 12, 25)), 'December 25');
+    final t = DateTime(2026, 12, 23, 15, 5);
+    expect(timeOfDay(t, 'en', use24h: true), '15:05');
+    expect(timeOfDay(t, 'ar', use24h: true), '15:05');
+    expect(timeOfDay(t, 'en'), contains('3:05'));
   });
 
   sqfliteFfiInit();

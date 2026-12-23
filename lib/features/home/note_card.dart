@@ -8,17 +8,21 @@ import '../../core/widgets/motion_widgets.dart';
 import '../../core/widgets/waveforms.dart';
 import '../../domain/note.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../ai/embedder.dart';
 import '../pipeline/pipeline.dart';
 
 /// One note in the list. Shows where it is in the pipeline, never a bare spinner.
 class NoteCard extends ConsumerWidget {
-  const NoteCard({super.key, required this.note, required this.onTap, this.snippet});
+  const NoteCard({super.key, required this.note, required this.onTap, this.snippet, this.terms});
 
   final Note note;
   final VoidCallback onTap;
 
   /// Search snippet shown instead of the summary.
   final String? snippet;
+
+  /// What was searched for, marked in the text.
+  final SearchTerms? terms;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -33,9 +37,7 @@ class NoteCard extends ConsumerWidget {
         ? null
         : (note.isRtl ? TextDirection.rtl : TextDirection.ltr);
 
-    return Semantics(
-      container: true,
-      label: '$title, ${formatClock(note.duration)}',
+    return MergeSemantics(
       child: Pressable(
         onTap: onTap,
         child: Container(
@@ -70,15 +72,20 @@ class NoteCard extends ConsumerWidget {
                   ),
                   const SizedBox(width: Space.md),
                   Text(
-                    timeOfDay(note.createdAt, locale),
+                    timeOfDay(note.createdAt, locale, use24h: MediaQuery.alwaysUse24HourFormatOf(context)),
                     style: context.text.labelSmall?.merge(monoFigures),
                   ),
                 ],
               ),
               if (body.isNotEmpty) ...[
                 const SizedBox(height: Space.xs + 2),
-                Text(
-                  body,
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      for (final (text, hit) in terms?.mark(body) ?? [(body, false)])
+                        TextSpan(text: text, style: hit ? TextStyle(backgroundColor: p.marker, color: p.textPrimary) : null),
+                    ],
+                  ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textDirection: note.isRtl ? TextDirection.rtl : TextDirection.ltr,
@@ -117,64 +124,71 @@ class _Footer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final p = context.palette;
-    final items = <Widget>[];
+    final Widget child;
 
     if (note.status.isBusy) {
       final progress = ref.watch(pipelineProvider.select((s) => s.currentId == note.id ? s.progress : null));
-      items.add(
-        Expanded(
-          child: Row(
-            children: [
-              SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  value: note.status == NoteStatus.transcribing && progress != null && progress > 0 ? progress : null,
-                ),
-              ),
-              const SizedBox(width: Space.sm),
-              Flexible(
-                child: Text(
-                  switch (note.status) {
-                    NoteStatus.transcribing => l.statusTranscribing(((progress ?? 0) * 100).round()),
-                    NoteStatus.thinking => l.statusThinking,
-                    NoteStatus.indexing => l.statusIndexing,
-                    _ => l.statusQueued,
-                  },
-                  style: context.text.labelMedium?.copyWith(color: p.accentInk),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
+      child = Row(
+        children: [
+          SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              value: note.status == NoteStatus.transcribing && progress != null && progress > 0 ? progress : null,
+            ),
           ),
-        ),
+          const SizedBox(width: Space.sm),
+          Flexible(
+            child: Text(
+              switch (note.status) {
+                NoteStatus.transcribing => l.statusTranscribing(((progress ?? 0) * 100).round()),
+                NoteStatus.thinking => l.statusThinking,
+                NoteStatus.indexing => l.statusIndexing,
+                _ => l.statusQueued,
+              },
+              style: context.text.labelMedium?.copyWith(color: p.accentInk),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       );
+    } else if (note.status == NoteStatus.recording) {
+      child = _Dot(color: p.accent, text: l.statusRecording);
     } else if (note.status == NoteStatus.needsSpeechModel) {
-      items.add(_Dot(color: p.accent, text: l.statusNeedsModel));
+      child = _Dot(color: p.accent, text: l.statusNeedsModel);
     } else if (note.status == NoteStatus.failed) {
-      items.add(_Dot(color: p.danger, text: l.statusFailed));
+      child = _Dot(color: p.danger, text: l.statusFailed);
+    } else if (note.openTasks > 0 || note.tags.isNotEmpty) {
+      // Wraps instead of running off the card with two long tags or a large
+      // text size.
+      child = Wrap(
+        spacing: Space.md,
+        runSpacing: Space.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (note.openTasks > 0)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.check_circle_outline_rounded, size: 16, color: p.textSecondary),
+                const SizedBox(width: Space.xs),
+                Flexible(child: Text(l.openTasks(note.openTasks), style: context.text.labelMedium)),
+              ],
+            ),
+          for (final t in note.tags.take(2))
+            Text(
+              hashTag(t),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.text.labelMedium?.copyWith(color: p.textMuted),
+            ),
+        ],
+      );
     } else {
-      if (note.openTasks > 0) {
-        items.add(Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.check_circle_outline_rounded, size: 16, color: p.textSecondary),
-            const SizedBox(width: Space.xs),
-            Text(l.openTasks(note.openTasks), style: context.text.labelMedium),
-          ],
-        ));
-      }
-      for (final t in note.tags.take(2)) {
-        if (items.isNotEmpty) items.add(const SizedBox(width: Space.md));
-        items.add(Text(hashTag(t), style: context.text.labelMedium?.copyWith(color: p.textMuted)));
-      }
+      return const SizedBox.shrink();
     }
-    if (items.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: Space.sm + 2),
-      child: Row(children: items),
-    );
+    return Padding(padding: const EdgeInsets.only(top: Space.sm + 2), child: child);
   }
 }
 
@@ -184,14 +198,11 @@ class _Dot extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Flexible(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-            const SizedBox(width: Space.sm),
-            Flexible(child: Text(text, style: context.text.labelMedium, overflow: TextOverflow.ellipsis)),
-          ],
-        ),
+  Widget build(BuildContext context) => Row(
+        children: [
+          Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: Space.sm),
+          Flexible(child: Text(text, style: context.text.labelMedium, overflow: TextOverflow.ellipsis)),
+        ],
       );
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,18 +10,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/app.dart';
 import 'app/providers.dart';
+import 'app/start_failed.dart';
 import 'data/note_repository.dart';
+import 'features/export/export.dart';
 import 'features/pipeline/pipeline.dart';
 import 'features/recorder/background_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // A database error carries the text it was saving, and the system log is
+  // no place for someone's notes.
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-  RecordingService.init();
+  await _open();
+}
 
-  final prefs = await SharedPreferences.getInstance();
-  final repo = await NoteRepository.open();
-  final Directory appDir = await getApplicationSupportDirectory();
+/// Opens storage and shows the app, or says why it can't.
+Future<void> _open() async {
+  final (SharedPreferences, NoteRepository, Directory) storage;
+  try {
+    // None of them needs another: together they open sooner.
+    storage = await (SharedPreferences.getInstance(), NoteRepository.open(), getApplicationSupportDirectory()).wait;
+  } catch (e) {
+    debugPrint('storage did not open: $e');
+    runApp(const StartFailedApp(onRetry: _open));
+    return;
+  }
+  final (prefs, repo, appDir) = storage;
 
   final container = ProviderContainer(
     overrides: [
@@ -29,8 +45,13 @@ Future<void> main() async {
       appDirProvider.overrideWithValue(appDir),
     ],
   );
+  final l = stringsFor(container.read(settingsProvider).localeCode);
+  RecordingService.init(channelName: l.notifChannel, channelDescription: l.notifChannelBody);
   // Pick up anything the OS interrupted last time (app killed mid-transcription).
   unawaited(container.read(pipelineProvider.notifier).recover());
 
   runApp(UncontrolledProviderScope(container: container, child: const SadaApp()));
+
+  // The copy made for the last share is of no use once the app restarts.
+  unawaited(NoteExport.clearSharedAudio());
 }

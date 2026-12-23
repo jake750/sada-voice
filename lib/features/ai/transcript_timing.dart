@@ -47,13 +47,16 @@ TranscriptSegment retimeSegment(TranscriptSegment seg, String newText) =>
 /// chunk that starts with a capital so sentence-based steps still split.
 String joinSegments(List<TranscriptSegment> segs) {
   final out = StringBuffer();
+  var last = '';
   for (final t in segs.map((s) => s.text.trim()).where((t) => t.isNotEmpty)) {
-    if (out.isNotEmpty) {
-      final prev = out.toString();
-      final open = !RegExp(r'[.!?؟…،,:;]$').hasMatch(prev);
-      out.write(open && RegExp(r'^[A-Z]').hasMatch(t) ? '. ' : ' ');
-    }
+    if (last.isNotEmpty) out.write(!_closers.contains(last) && _capital.hasMatch(t) ? '. ' : ' ');
     out.write(t);
+    // Only the last letter matters. This used to copy everything joined so
+    // far for each phrase, which adds up over an hour of speech.
+    last = t[t.length - 1];
   }
   return out.toString();
 }
+
+const _closers = {'.', '!', '?', '؟', '…', '،', ',', ':', ';'};
+final _capital = RegExp('^[A-Z]');

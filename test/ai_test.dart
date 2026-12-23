@@ -6,6 +6,7 @@ import 'package:sada/features/ai/embedder.dart';
 import 'package:sada/features/ai/note_brain.dart';
 import 'package:sada/features/ai/speech_to_text.dart';
 import 'package:sada/features/ai/transcript_timing.dart';
+import 'package:sada/features/note_detail/transcript_find.dart';
 
 Note _note(String id, {String title = '', String transcript = '', List<String> tags = const [], Float32List? emb}) => Note(
       id: id,
@@ -60,6 +61,22 @@ void main() {
       expect(cleanWhisperText(' 1/2" '), '');
       expect(cleanWhisperText('…'), '');
       expect(cleanWhisperText('موعد 3 مساء'), 'موعد 3 مساء');
+    });
+
+    test('an invented sign-off is dropped however it is written', () {
+      for (final s in ['Thank you', 'thanks for watching!', 'شكرًا للمشاهدة', 'شكرا لكم.']) {
+        expect(cleanWhisperText(s), '', reason: s);
+      }
+      expect(cleanWhisperText('Thank you Sarah'), 'Thank you Sarah');
+    });
+
+    test('a phrase Whisper got stuck on is kept once', () {
+      expect(collapseLoops(List.filled(8, 'شكرا').join(' ')), 'شكرا');
+      expect(collapseLoops('${List.filled(4, 'I said yes').join(' ')} then left'), 'I said yes then left');
+      // People do repeat themselves.
+      expect(collapseLoops('no no no I mean it'), 'no no no I mean it');
+      expect(collapseLoops('call him call him today'), 'call him call him today');
+      expect(collapseLoops(''), '');
     });
 
     test('silence is not sent to Whisper', () {
@@ -157,6 +174,22 @@ void main() {
       expect(out.title, isEmpty);
       expect(out.tasks, isEmpty);
     });
+
+    test('a note of one short word still gets a summary', () async {
+      expect((await brain.think('Hi')).summary, 'Hi');
+    });
+
+    test('a long meeting keeps all its tasks, each once', () async {
+      final many = [for (var i = 1; i <= 12; i++) 'I need to call client number $i.'].join(' ');
+      expect((await brain.think(many)).tasks, hasLength(12));
+      expect((await brain.think('I need to call Sam. I need to call Sam. The rest can wait.')).tasks, hasLength(1));
+    });
+
+    test('a run of speech with no punctuation is not its own summary', () async {
+      final out = await brain.think('the project is going well ' * 60);
+      expect(out.summary.length, lessThanOrEqualTo(321));
+      expect(out.summary, endsWith('…'));
+    });
   });
 
   group('LLM output parsing', () {
@@ -234,6 +267,24 @@ void main() {
       expect(prompt, contains('THE END'));
       expect(prompt, isNot(contains('MIDDLE')));
     });
+
+    test('what matters in the middle of a long transcript reaches the model', () {
+      final talk = 'We talked about the weather and the trip for a while. ' * 100;
+      final prompt = BrainPrompt.user('$talk I need to email Sarah the contract by Friday. $talk');
+      expect(prompt, contains('email Sarah the contract by Friday'));
+      expect(prompt.length, lessThan(BrainPrompt.maxTranscriptChars + 100));
+    });
+
+    test('a model answer without a summary takes the one from the transcript', () {
+      const model = BrainOutput(title: 'Budget call', summary: '', tasks: [], tags: [], engine: 'qwen');
+      const spoken = BrainOutput(title: 't', summary: 'We agreed on March.', tasks: [], tags: [], engine: 'heuristic');
+      expect(mergeWithSpoken(model, spoken, transcript: 'We agreed on March.').summary, 'We agreed on March.');
+    });
+
+    test('a few words are not worth waking the model for', () {
+      expect(BrainPrompt.worthAsking('Buy milk'), isFalse);
+      expect(BrainPrompt.worthAsking('We agreed to keep the launch in March'), isTrue);
+    });
   });
 
   group('search', () {
@@ -276,6 +327,43 @@ void main() {
       final notes = [_note('a', transcript: 'لازم نمشي للاجتماع'), _note('b', transcript: 'nothing')];
       expect(rankNotes(notes, 'الإجتماع').map((h) => h.note.id), ['a']);
       expect(rankNotes(notes, '').length, 2);
+    });
+
+    test('digits, accents and case do not matter', () {
+      expect(normalizeForSearch('٣'), '3');
+      expect(normalizeForSearch('Réunion'), 'reunion');
+      expect(rankNotes([_note('a', transcript: 'الموعد الساعة ٣')], '3').single.note.id, 'a');
+    });
+
+    test('several words are found wherever they are, short ones only whole', () {
+      expect(SearchTerms('budget in').mark('the budget meeting in Berlin'), [
+        ('the ', false),
+        ('budget', true),
+        (' meeting ', false),
+        ('in', true),
+        (' Berlin', false),
+      ]);
+      expect(SearchTerms('zebra').mark('no such word'), [('no such word', false)]);
+    });
+
+    test('the snippet is where the words meet, cut between words', () {
+      final text = '${'filler ' * 20}budget ${'word ' * 20}the budget for Friday ${'tail ' * 20}'.trim();
+      final snippet = SearchTerms('budget friday').snippet(text)!;
+      expect(snippet, contains('the budget for Friday'));
+      expect(snippet, startsWith('…word'));
+      expect(snippet, endsWith('tail…'));
+      // Found by its title: there is nothing to quote from the transcript.
+      expect(rankNotes([_note('a', title: 'Budget', transcript: 'numbers')], 'budget').single.snippet, isNull);
+    });
+
+    test('find in transcript marks each word that was said, two words at once', () {
+      TranscriptSegment line(String t, int from) => TranscriptSegment(startMs: from, endMs: from + 2000, text: t, words: spreadWords(t, from, from + 2000));
+      final segs = [line('the budget call', 0), line('a budget for March', 2000)];
+      final find = TranscriptFind();
+      final found = find(segs, 'budget march');
+      expect(found.map((w) => w.text), ['budget', 'budget', 'March']);
+      expect(identical(find(segs, 'budget march'), found), isTrue);
+      expect(find(segs, '  '), isEmpty);
     });
   });
 }

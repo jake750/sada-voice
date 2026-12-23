@@ -1,6 +1,11 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
+
+/// Threads for the models: up to four, leaving two cores for the app, so a
+/// phone with four cores doesn't stutter while it transcribes.
+int modelThreads([int? cores]) => math.max(2, math.min(4, (cores ?? Platform.numberOfProcessors) - 2));
 
 /// Phone facts from the Android side (see MainActivity). Null when unknown,
 /// so callers fall back to letting the user try.
