@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -39,6 +40,12 @@ Future<void> _open() async {
     return;
   }
   final (prefs, repo, appDir) = storage;
+  try {
+    // Before recover(), which gives up on a note without its recording.
+    await repo.relocateAudio(p.join(appDir.path, 'audio'));
+  } catch (e) {
+    debugPrint('could not check where the recordings are: $e');
+  }
 
   final container = ProviderContainer(
     overrides: [

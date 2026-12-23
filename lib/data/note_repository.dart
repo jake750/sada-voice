@@ -280,6 +280,23 @@ class NoteRepository {
     if (await f.exists()) await f.delete();
   }
 
+  /// Points the notes at [audioDir] where their recordings are now. The full
+  /// path is stored, and on a phone the notes were moved to it can differ.
+  Future<void> relocateAudio(String audioDir) async {
+    final moved = await _db.query(
+      'notes',
+      columns: ['id', 'audio_path'],
+      where: 'substr(audio_path, 1, ?) != ?',
+      whereArgs: [audioDir.length, audioDir],
+    );
+    for (final r in moved) {
+      final old = r['audio_path']! as String;
+      final here = p.join(audioDir, p.basename(old));
+      if (await File(old).exists() || !await File(here).exists()) continue;
+      await _db.update('notes', {'audio_path': here}, where: 'id = ?', whereArgs: [r['id']]);
+    }
+  }
+
   /// Notes the app was killed in the middle of, put back in line. Returns
   /// the ones to queue.
   ///

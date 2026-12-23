@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Before Android 12 the rules can't tell a cloud backup from a move to a
+         new phone on every version, so both stay off there. -->
+    <bool name="allow_transfer">false</bool>
+</resources>

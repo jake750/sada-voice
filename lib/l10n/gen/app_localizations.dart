@@ -956,7 +956,7 @@ abstract class AppLocalizations {
   /// No description provided for @privacyBody.
   ///
   /// In en, this message translates to:
-  /// **'Audio, transcripts and summaries never leave this phone. No account, no server, no analytics. The only network use is downloading the models you pick.'**
+  /// **'Audio, transcripts and summaries are never uploaded. No account, no server, no analytics. The only network use is downloading the models you pick. If you set up a new phone directly from this one, Android can move your notes to it.'**
   String get privacyBody;
 
   /// No description provided for @storage.

@@ -242,7 +242,7 @@ void main() {
     await _pump(tester, const SettingsScreen(), mode: ThemeMode.dark);
     expect(find.text('Appearance'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Privacy'), 200);
-    expect(find.textContaining('never leave this phone'), findsOneWidget);
+    expect(find.textContaining('never uploaded'), findsOneWidget);
   });
 
   group('home', () {

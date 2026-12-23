@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- See xml/data_extraction_rules.xml for what may leave, and how. -->
+    <bool name="allow_transfer">true</bool>
+</resources>

@@ -116,6 +116,37 @@ void main() {
       await repo.close();
     });
 
+    test('notes moved to another phone find their recordings again', () async {
+      final repo = await NoteRepository.open(factory: databaseFactoryFfi, path: p.join(tmp.path, 'moved.db'));
+      addTearDown(repo.close);
+      final here = Directory(p.join(tmp.path, 'audio'))..createSync();
+      File(p.join(here.path, 'moved.wav')).writeAsBytesSync([1]);
+      final elsewhere = File(p.join(tmp.path, 'elsewhere.wav'))..writeAsBytesSync([1]);
+      File(p.join(here.path, 'elsewhere.wav')).writeAsBytesSync([2]);
+      await repo.insert(sample(id: 'moved', audioPath: '/data/user/0/old/files/audio/moved.wav'));
+      await repo.insert(sample(id: 'gone', audioPath: '/data/user/0/old/files/audio/gone.wav'));
+      await repo.insert(sample(id: 'elsewhere', audioPath: elsewhere.path));
+      await repo.relocateAudio(here.path);
+      expect((await repo.byId('moved'))!.audioPath, p.join(here.path, 'moved.wav'));
+      // Nothing to point at, or still where it was: left alone.
+      expect((await repo.byId('gone'))!.audioPath, '/data/user/0/old/files/audio/gone.wav');
+      expect((await repo.byId('elsewhere'))!.audioPath, elsewhere.path);
+    });
+
+    test('Android never puts notes in a cloud backup', () {
+      const res = 'android/app/src/main/res';
+      final rules = File('$res/xml/data_extraction_rules.xml').readAsStringSync();
+      final cloud = RegExp('<cloud-backup>(.*)</cloud-backup>', dotAll: true).firstMatch(rules)!.group(1)!;
+      expect(cloud, isNot(contains('<include')));
+      for (final d in ['root', 'file', 'database', 'sharedpref', 'external']) {
+        expect(cloud, contains('<exclude domain="$d" path="." />'));
+      }
+      final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      expect(manifest, contains('android:dataExtractionRules="@xml/data_extraction_rules"'));
+      // Android 11 and older don't read those rules.
+      expect(File('$res/values/bools.xml').readAsStringSync(), contains('"allow_transfer">false<'));
+    });
+
     test('recovers notes interrupted mid-pipeline', () async {
       final repo = await NoteRepository.open(factory: databaseFactoryFfi, path: p.join(tmp.path, 'b.db'));
       final audio = File(p.join(tmp.path, 'x.wav'))..writeAsBytesSync([0, 1, 2]);

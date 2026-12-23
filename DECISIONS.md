@@ -44,6 +44,11 @@ Every call made while building Sada autonomously, with the reason. Newest at the
 ## Data
 - SQLite via `sqflite`, plain SQL with a small migration table. No code generation step, so the project builds fast on a weak laptop.
 - Audio files live in app documents storage. Nothing leaves the phone; the only network calls are the model downloads, from Hugging Face / GitHub, started by the user.
+- **A new phone:** `allowBackup="false"` stopped cloud backups, but on Android 12+ some makers still move the data
+  phone to phone and others don't. Now it is said outright: cloud backups exclude everything, a direct transfer
+  takes the notes and leaves the models (`data_extraction_rules.xml`). Android 11 and older keep both off, because
+  their rules can't separate the two on every version. The stored audio paths are corrected at launch
+  if the recordings are somewhere else.
 
 ## State and architecture
 - Riverpod (`flutter_riverpod`, Notifier API, no codegen).
