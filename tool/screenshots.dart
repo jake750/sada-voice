@@ -292,12 +292,13 @@ Future<void> _shoot(WidgetTester tester, String name, String lang, Widget screen
 void main() {
   setUpAll(loadAppFonts);
 
-  for (final (lang, word) in [('en', 'photo'), ('ar', 'الصفحة')]) {
+  // [early] is said near the start, so the page doesn't scroll to show it.
+  for (final (lang, word, early) in [('en', 'photo', 'March'), ('ar', 'الصفحة', 'مارس')]) {
     for (final (name, screen, search) in <(String, Widget, String?)>[
       ('home', const HomeScreen(), null),
       ('record', const RecordScreen(), null),
       ('summary', const NoteDetailScreen(noteId: 'meeting'), null),
-      ('transcript', NoteDetailScreen(noteId: 'meeting', query: word), null),
+      ('transcript', NoteDetailScreen(noteId: 'meeting', query: early), null),
       ('search', const HomeScreen(), word),
       ('models', const ModelsScreen(), null),
     ]) {
