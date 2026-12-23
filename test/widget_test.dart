@@ -109,6 +109,29 @@ Note _full({String locale = 'en', String? engine = 'qwen3.5-0.8b'}) {
   );
 }
 
+/// Text drawn with a font that isn't the app's, or that lacks its letters: on
+/// a phone it shows in another typeface, and no overflow gives it away.
+List<String> _strayFonts(WidgetTester tester) {
+  final stray = <String>[];
+  final arabic = RegExp('[\u0621-\u064A]');
+  void visit(InlineSpan span, String? inherited) {
+    if (span is! TextSpan) return;
+    final family = span.style?.fontFamily ?? inherited;
+    final text = span.text ?? '';
+    final icon = text.isNotEmpty && text.runes.every((c) => c >= 0xE000 && c <= 0xF8FF || c >= 0xF0000);
+    final fits = family == 'Plex' || (family == 'PlexMono' && !arabic.hasMatch(text));
+    if (text.isNotEmpty && !icon && !fits) stray.add('$text ($family)');
+    for (final child in span.children ?? const <InlineSpan>[]) {
+      visit(child, family);
+    }
+  }
+
+  for (final w in tester.widgetList<RichText>(find.byType(RichText, skipOffstage: false))) {
+    visit(w.text, null);
+  }
+  return stray;
+}
+
 const _whisper = {'whisper-base': ModelState(ModelPhase.installed, received: 1, total: 1)};
 
 void main() {
@@ -323,6 +346,7 @@ void main() {
               await tester.pump(const Duration(milliseconds: 300));
             }
             expect(tester.takeException(), isNull);
+            expect(_strayFonts(tester), isEmpty);
           });
         }
       }

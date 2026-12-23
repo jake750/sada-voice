@@ -73,7 +73,8 @@ class NoteCard extends ConsumerWidget {
                   const SizedBox(width: Space.md),
                   Text(
                     timeOfDay(note.createdAt, locale, use24h: MediaQuery.alwaysUse24HourFormatOf(context)),
-                    style: context.text.labelSmall?.merge(monoFigures),
+                    // Plex Mono has no Arabic letters for the am/pm mark.
+                    style: context.text.labelSmall?.merge(monoFigures).copyWith(fontFamily: 'Plex'),
                   ),
                 ],
               ),

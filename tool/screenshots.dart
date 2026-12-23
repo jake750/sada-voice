@@ -29,7 +29,8 @@ import 'package:sada/l10n/gen/app_localizations.dart';
 import '../test/support/fakes.dart';
 
 const _out = String.fromEnvironment('OUT', defaultValue: 'build/screenshots');
-const _size = Size(412, 915);
+// 410 wide, so that the pixels come out whole (1066 x 2379).
+const _size = Size(410, 915);
 const _ratio = 2.6;
 
 /// A take that has been running for a while.

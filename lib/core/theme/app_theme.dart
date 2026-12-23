@@ -31,19 +31,22 @@ abstract final class AppTheme {
 
     // Hierarchy from size and colour, weights 400/500 only.
     final text = TextTheme(
-      // No tightening: it pulls joined Arabic letters into each other.
-      displaySmall: TextStyle(fontSize: 34, height: 1.15, fontWeight: FontWeight.w500, color: p.textPrimary),
-      headlineSmall: TextStyle(fontSize: 24, height: 1.25, fontWeight: FontWeight.w500, color: p.textPrimary),
-      titleLarge: TextStyle(fontSize: 20, height: 1.3, fontWeight: FontWeight.w500, color: p.textPrimary),
-      titleMedium: TextStyle(fontSize: 16, height: 1.35, fontWeight: FontWeight.w500, color: p.textPrimary),
-      titleSmall: TextStyle(fontSize: 14, height: 1.35, fontWeight: FontWeight.w500, color: p.textPrimary),
-      bodyLarge: TextStyle(fontSize: 17, height: 1.65, fontWeight: FontWeight.w400, color: p.textPrimary),
-      bodyMedium: TextStyle(fontSize: 15, height: 1.5, fontWeight: FontWeight.w400, color: p.textSecondary),
-      bodySmall: TextStyle(fontSize: 13, height: 1.45, fontWeight: FontWeight.w400, color: p.textMuted),
-      labelLarge: TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w500, color: p.textPrimary),
-      labelMedium: TextStyle(fontSize: 13, height: 1.2, fontWeight: FontWeight.w500, color: p.textSecondary),
-      labelSmall: TextStyle(fontSize: 12, height: 1.2, fontWeight: FontWeight.w400, color: p.textMuted),
-    );
+      // Spacing 0, said out loud: Material adds up to half a pixel between
+      // letters otherwise, which pulls joined Arabic letters apart.
+      displaySmall: TextStyle(fontSize: 34, height: 1.15, letterSpacing: 0, fontWeight: FontWeight.w500, color: p.textPrimary),
+      headlineSmall: TextStyle(fontSize: 24, height: 1.25, letterSpacing: 0, fontWeight: FontWeight.w500, color: p.textPrimary),
+      titleLarge: TextStyle(fontSize: 20, height: 1.3, letterSpacing: 0, fontWeight: FontWeight.w500, color: p.textPrimary),
+      titleMedium: TextStyle(fontSize: 16, height: 1.35, letterSpacing: 0, fontWeight: FontWeight.w500, color: p.textPrimary),
+      titleSmall: TextStyle(fontSize: 14, height: 1.35, letterSpacing: 0, fontWeight: FontWeight.w500, color: p.textPrimary),
+      bodyLarge: TextStyle(fontSize: 17, height: 1.65, letterSpacing: 0, fontWeight: FontWeight.w400, color: p.textPrimary),
+      bodyMedium: TextStyle(fontSize: 15, height: 1.5, letterSpacing: 0, fontWeight: FontWeight.w400, color: p.textSecondary),
+      bodySmall: TextStyle(fontSize: 13, height: 1.45, letterSpacing: 0, fontWeight: FontWeight.w400, color: p.textMuted),
+      labelLarge: TextStyle(fontSize: 15, height: 1.2, letterSpacing: 0, fontWeight: FontWeight.w500, color: p.textPrimary),
+      labelMedium: TextStyle(fontSize: 13, height: 1.2, letterSpacing: 0, fontWeight: FontWeight.w500, color: p.textSecondary),
+      labelSmall: TextStyle(fontSize: 12, height: 1.2, letterSpacing: 0, fontWeight: FontWeight.w400, color: p.textMuted),
+    // Here too, not only in ThemeData below: bars, buttons and dialogs take
+    // their style as it is, and showed the phone's font instead of Plex.
+    ).apply(fontFamily: 'Plex');
 
     final controlShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.control));
 
