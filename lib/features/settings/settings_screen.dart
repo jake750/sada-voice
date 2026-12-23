@@ -154,7 +154,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
           _Section(l.about),
           // Both names in English; in Arabic they are the same word.
-          ListTile(title: Text(l.appName == 'صدى' ? l.appName : '${l.appName} · صدى'), subtitle: Text(l.version('1.0.0'))),
+          ListTile(title: Text(l.appName == 'صدى' ? l.appName : '${l.appName} · صدى'), subtitle: Text(l.version('1.1.0'))),
           ListTile(
             title: Text(MaterialLocalizations.of(context).viewLicensesButtonLabel),
             trailing: const Icon(Icons.chevron_right_rounded),
