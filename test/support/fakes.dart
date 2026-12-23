@@ -90,8 +90,15 @@ class FakeNoteAudio implements NoteAudio {
   Future<void> load({int? knownDurationMs}) async => duration.value = knownDurationMs ?? 0;
   @override
   Future<void> toggle() async => playing.value = !playing.value;
+  final seeks = <int>[];
+
+  @override
+  void scrubTo(int ms) => position.value = ms;
+  @override
+  Future<void> endScrub() => seekMs(position.value);
   @override
   Future<void> seekMs(int ms, {bool play = false}) async {
+    seeks.add(ms);
     position.value = ms;
     if (play) playing.value = true;
   }

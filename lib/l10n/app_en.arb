@@ -180,5 +180,9 @@
   "back10": "Back 10 seconds",
   "fwd10": "Forward 10 seconds",
   "play": "Play",
-  "noteDeleted": "Note deleted"
+  "noteDeleted": "Note deleted",
+  "allDeleted": "All notes deleted",
+  "searchNotDownloaded": "Needs the search model, which isn’t downloaded yet.",
+  "nextMatch": "Next match",
+  "previousMatch": "Previous match"
 }

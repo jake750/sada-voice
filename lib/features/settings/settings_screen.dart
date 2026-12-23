@@ -9,6 +9,7 @@ import '../../app/providers.dart';
 import '../../core/format.dart';
 import '../../core/theme/motion.dart';
 import '../../core/theme/tokens.dart';
+import '../../core/widgets/layout.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../export/export.dart';
 import '../models/model_catalog.dart';
@@ -50,11 +51,12 @@ class SettingsScreen extends ConsumerWidget {
         .toSet();
     // What is really used, which can be another model than the one picked.
     final brainInUse = modelInUse(ModelKind.brain, s.brainModelId, installed.contains);
+    final searchReady = modelsOf(ModelKind.search).any((m) => installed.contains(m.id));
 
     return Scaffold(
       appBar: AppBar(title: Text(l.settingsTitle)),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: Space.xxxl),
+        padding: EdgeInsets.fromLTRB(sideMargin(context), 0, sideMargin(context), Space.xxxl),
         children: [
           _Section(l.appearance),
           Padding(
@@ -91,7 +93,8 @@ class SettingsScreen extends ConsumerWidget {
             value: s.smartSearch,
             onChanged: c.setSmartSearch,
             title: Text(l.smartSearch),
-            subtitle: Text(l.smartSearchHelp),
+            // On from the start, and nothing said that it did nothing yet.
+            subtitle: Text(s.smartSearch && !searchReady ? '${l.smartSearchHelp}\n${l.searchNotDownloaded}' : l.smartSearchHelp),
             contentPadding: const EdgeInsets.symmetric(horizontal: Space.page),
           ),
           ListTile(
@@ -142,6 +145,7 @@ class SettingsScreen extends ConsumerWidget {
               ref.read(pipelineProvider.notifier).cancelAll();
               try {
                 await ref.read(repositoryProvider).deleteAll();
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.allDeleted)));
               } on FileSystemException {
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.deleteFailed)));
               }

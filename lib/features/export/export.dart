@@ -37,7 +37,8 @@ abstract final class NoteExport {
       ..writeln('# ${n.title.isEmpty ? untitled : n.title}')
       ..writeln()
       ..writeln('*${n.createdAt.toIso8601String().substring(0, 16).replaceFirst('T', ' ')} · ${formatClock(n.duration)}*');
-    if (n.tags.isNotEmpty) b.writeln('\n${n.tags.map((t) => '#$t').join(' ')}');
+    // Notes apps end a tag at the first space.
+    if (n.tags.isNotEmpty) b.writeln('\n${n.tags.map((t) => '#${t.trim().replaceAll(RegExp(r'\s+'), '-')}').join(' ')}');
     if (n.summary.isNotEmpty) {
       b
         ..writeln('\n## $summaryLabel\n')
@@ -91,6 +92,8 @@ abstract final class NoteExport {
 
   static String safeFileName(String s) {
     final t = s.replaceAll(RegExp(r'[\\/:*?"<>|\n]'), ' ').trim();
-    return t.isEmpty ? 'sada-note' : (t.length > 60 ? t.substring(0, 60) : t);
+    // By whole characters: a long title cut through an emoji made a name that
+    // can't be written, and sharing the audio failed.
+    return t.isEmpty ? 'sada-note' : String.fromCharCodes(t.runes.take(60)).trim();
   }
 }

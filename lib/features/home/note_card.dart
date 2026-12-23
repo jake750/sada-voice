@@ -30,7 +30,7 @@ class NoteCard extends ConsumerWidget {
     final p = context.palette;
     final locale = Localizations.localeOf(context).languageCode;
     final busy = note.status.isBusy || note.status == NoteStatus.recording;
-    final body = snippet ?? (note.summary.isNotEmpty ? note.summary : note.transcript);
+    final body = snippet ?? _preview(note.summary.isNotEmpty ? note.summary : note.transcript);
     // While a note is processing the footer shows the step; the title stays put.
     final title = note.title.isNotEmpty ? note.title : l.untitled;
     final textDir = note.transcript.isEmpty && note.title.isEmpty
@@ -115,6 +115,14 @@ class NoteCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Enough for the two lines a card shows. Until a note has its summary, the
+/// card was given the whole transcript to lay out: up to an hour of speech.
+String _preview(String s) {
+  if (s.length <= 400) return s;
+  final cut = s.lastIndexOf(' ', 400);
+  return s.substring(0, cut > 0 ? cut : 400);
 }
 
 class _Footer extends ConsumerWidget {

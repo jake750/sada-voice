@@ -6,6 +6,7 @@ import '../../core/device.dart';
 import '../../core/format.dart';
 import '../../core/theme/motion.dart';
 import '../../core/theme/tokens.dart';
+import '../../core/widgets/layout.dart';
 import '../../core/widgets/motion_widgets.dart';
 import '../../l10n/gen/app_localizations.dart';
 import 'model_catalog.dart';
@@ -23,10 +24,11 @@ class ModelsScreen extends ConsumerWidget {
       (ModelKind.search, l.kindSearch, Icons.manage_search_rounded),
     ];
     var i = 0;
+    final margin = Space.page + sideMargin(context);
     return Scaffold(
       appBar: AppBar(title: Text(l.modelsTitle)),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xxxl),
+        padding: EdgeInsets.fromLTRB(margin, 0, margin, Space.xxxl),
         children: [
           Text(l.modelsIntro, style: context.text.bodyMedium),
           for (final s in sections) ...[
@@ -35,7 +37,7 @@ class ModelsScreen extends ConsumerWidget {
               children: [
                 Icon(s.$3, size: 18, color: context.palette.textSecondary),
                 const SizedBox(width: Space.sm),
-                Expanded(child: Text(s.$2, style: context.text.titleMedium)),
+                Expanded(child: Semantics(header: true, child: Text(s.$2, style: context.text.titleMedium))),
               ],
             ),
             const SizedBox(height: Space.md),

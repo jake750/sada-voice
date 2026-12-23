@@ -19,13 +19,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           flutter-version: 3.50.3
           cache: true
       - run: flutter pub get
       - run: flutter gen-l10n
+      # The generated strings are in the repository: they must match the ARB files.
+      - run: git diff --exit-code -- lib/l10n/gen
       - name: Analyze
         run: flutter analyze --no-fatal-infos
       - name: Test

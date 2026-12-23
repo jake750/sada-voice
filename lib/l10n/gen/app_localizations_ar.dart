@@ -245,10 +245,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get done => 'تم';
 
   @override
-  String get discard => 'تجاهل';
+  String get discard => 'حذف';
 
   @override
-  String get discardTitle => 'تجاهل هذا التسجيل؟';
+  String get discardTitle => 'حذف هذا التسجيل؟';
 
   @override
   String get discardBody => 'سيُحذف الصوت من هذا الهاتف.';
@@ -593,4 +593,16 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get noteDeleted => 'حُذفت الملاحظة';
+
+  @override
+  String get allDeleted => 'حُذفت كل الملاحظات';
+
+  @override
+  String get searchNotDownloaded => 'يحتاج إلى نموذج البحث، ولم يُنزَّل بعد.';
+
+  @override
+  String get nextMatch => 'النتيجة التالية';
+
+  @override
+  String get previousMatch => 'النتيجة السابقة';
 }

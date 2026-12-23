@@ -272,19 +272,24 @@ class _Clock extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AnimatedSwitcher(
-            duration: Motion.of(context, Motion.calmDuration),
-            child: Text(
-              switch (phase) {
-                RecPhase.starting => l.micStarting,
-                RecPhase.paused => interrupted ? l.pausedInterrupted : l.paused,
-                RecPhase.saving => l.recSaving,
-                RecPhase.discarding => '',
-                _ => l.recording,
-              },
-              key: ValueKey((phase, interrupted)),
-              textAlign: TextAlign.center,
-              style: context.text.labelLarge?.copyWith(color: paused ? p.textMuted : p.accentInk),
+          // Read out when it changes: someone who can't see the screen has to
+          // know that a call stopped the recording.
+          Semantics(
+            liveRegion: true,
+            child: AnimatedSwitcher(
+              duration: Motion.of(context, Motion.calmDuration),
+              child: Text(
+                switch (phase) {
+                  RecPhase.starting => l.micStarting,
+                  RecPhase.paused => interrupted ? l.pausedInterrupted : l.paused,
+                  RecPhase.saving => l.recSaving,
+                  RecPhase.discarding => '',
+                  _ => l.recording,
+                },
+                key: ValueKey((phase, interrupted)),
+                textAlign: TextAlign.center,
+                style: context.text.labelLarge?.copyWith(color: paused ? p.textMuted : p.accentInk),
+              ),
             ),
           ),
           const SizedBox(height: Space.sm),

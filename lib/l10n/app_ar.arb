@@ -64,8 +64,8 @@
   "pause": "إيقاف مؤقت",
   "resume": "استئناف",
   "done": "تم",
-  "discard": "تجاهل",
-  "discardTitle": "تجاهل هذا التسجيل؟",
+  "discard": "حذف",
+  "discardTitle": "حذف هذا التسجيل؟",
   "discardBody": "سيُحذف الصوت من هذا الهاتف.",
   "keepRecording": "متابعة التسجيل",
   "micDeniedTitle": "الميكروفون مغلق لصدى",
@@ -164,5 +164,9 @@
   "back10": "رجوع 10 ثوانٍ",
   "fwd10": "تقديم 10 ثوانٍ",
   "play": "تشغيل",
-  "noteDeleted": "حُذفت الملاحظة"
+  "noteDeleted": "حُذفت الملاحظة",
+  "allDeleted": "حُذفت كل الملاحظات",
+  "searchNotDownloaded": "يحتاج إلى نموذج البحث، ولم يُنزَّل بعد.",
+  "nextMatch": "النتيجة التالية",
+  "previousMatch": "النتيجة السابقة"
 }

@@ -21,6 +21,8 @@ class TranscriptView extends StatefulWidget {
     required this.onSeek,
     required this.onEditSegment,
     this.matches = const {},
+    this.current,
+    this.jump = 0,
   });
 
   final Note note;
@@ -31,6 +33,12 @@ class TranscriptView extends StatefulWidget {
 
   /// Words found by "Find in transcript" (see TranscriptFind).
   final Set<TranscriptWord> matches;
+
+  /// The match to show, marked more strongly than the others.
+  final TranscriptWord? current;
+
+  /// Another number brings [current] into view again.
+  final int jump;
 
   @override
   State<TranscriptView> createState() => _TranscriptViewState();
@@ -57,6 +65,32 @@ class _TranscriptViewState extends State<TranscriptView> {
     // at was not marked until it played again.
     if (widget.position.value > 0) _active.value = _wordNow();
     widget.position.addListener(_onPosition);
+    if (widget.current != null) _showCurrent();
+  }
+
+  /// Scrolls to the line of the current match.
+  void _showCurrent() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final word = widget.current;
+      if (!mounted || word == null) return;
+      final seg = widget.note.segments.indexWhere((s) => s.words.any((w) => identical(w, word)));
+      // The recording, if it plays, waits before it takes the page back.
+      _userScrolledAt = DateTime.now();
+      if (seg >= 0) _scrollTo(seg);
+    });
+  }
+
+  void _scrollTo(int seg) {
+    final ctx = _keys[seg].currentContext;
+    if (ctx == null) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: .25,
+        duration: Motion.of(context, const Duration(milliseconds: 420)),
+        curve: Motion.calm,
+      ),
+    );
   }
 
   @override
@@ -73,7 +107,8 @@ class _TranscriptViewState extends State<TranscriptView> {
   void didUpdateWidget(TranscriptView old) {
     super.didUpdateWidget(old);
     if (old.note.segments != widget.note.segments) _index();
-    if (old.matches != widget.matches || old.note.isRtl != widget.note.isRtl) _tiles = null;
+    if (old.matches != widget.matches || !identical(old.current, widget.current) || old.note.isRtl != widget.note.isRtl) _tiles = null;
+    if (widget.current != null && (old.jump != widget.jump || old.current == null)) _showCurrent();
     if (old.position != widget.position) {
       old.position.removeListener(_onPosition);
       widget.position.addListener(_onPosition);
@@ -118,17 +153,7 @@ class _TranscriptViewState extends State<TranscriptView> {
     if (seg != _activeSeg) {
       _activeSeg = seg;
       final userIdle = DateTime.now().difference(_userScrolledAt) > const Duration(seconds: 3);
-      final ctx = _keys[seg].currentContext;
-      if (widget.playing.value && userIdle && ctx != null) {
-        unawaited(
-          Scrollable.ensureVisible(
-            ctx,
-            alignment: .25,
-            duration: Motion.of(context, const Duration(milliseconds: 420)),
-            curve: Motion.calm,
-          ),
-        );
-      }
+      if (widget.playing.value && userIdle) _scrollTo(seg);
     }
   }
 
@@ -154,6 +179,7 @@ class _TranscriptViewState extends State<TranscriptView> {
             active: _active,
             rtl: widget.note.isRtl,
             matches: widget.matches,
+            current: widget.current,
             onSeek: (ms) => widget.onSeek(ms),
             onEdit: () => widget.onEditSegment(i),
           ),
@@ -170,6 +196,7 @@ class _SegmentTile extends StatefulWidget {
     required this.active,
     required this.rtl,
     required this.matches,
+    required this.current,
     required this.onSeek,
     required this.onEdit,
   });
@@ -179,6 +206,7 @@ class _SegmentTile extends StatefulWidget {
   final ValueListenable<int> active;
   final bool rtl;
   final Set<TranscriptWord> matches;
+  final TranscriptWord? current;
   final void Function(int ms) onSeek;
   final VoidCallback onEdit;
 
@@ -272,10 +300,12 @@ class _SegmentTileState extends State<_SegmentTile> {
                     for (var i = 0; i < words.length; i++) ...[
                       TextSpan(
                         text: words[i].text,
-                        style: TextStyle(
-                          backgroundColor: i == _local ? p.marker : (widget.matches.contains(words[i]) ? p.accentSoft : null),
-                          color: current && i > _local ? p.textSecondary : p.textPrimary,
-                        ),
+                        style: identical(words[i], widget.current)
+                            ? TextStyle(backgroundColor: p.accentInk, color: p.canvas)
+                            : TextStyle(
+                                backgroundColor: i == _local ? p.marker : (widget.matches.contains(words[i]) ? p.accentSoft : null),
+                                color: current && i > _local ? p.textSecondary : p.textPrimary,
+                              ),
                       ),
                       if (i < words.length - 1) const TextSpan(text: ' '),
                     ],

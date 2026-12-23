@@ -49,6 +49,11 @@ class SherpaWhisperStt implements SpeechToText {
   final WhisperFiles files;
   final int threads;
 
+  /// Done when the last isolate has gone and its models are freed. A cancelled
+  /// one still finishes the phrase it is on: the next note waits for it, so
+  /// two copies of the model are never in memory together.
+  static Future<void> _gone = Future.value();
+
   @override
   Future<SttResult> transcribe(String wavPath, {String? language, Future<void>? cancelled, void Function(double)? onProgress}) async {
     final port = ReceivePort();
@@ -63,6 +68,9 @@ class SherpaWhisperStt implements SpeechToText {
     // after the phrase it is on.
     SendPort? control;
     var over = false;
+    final before = _gone;
+    final gone = Completer<void>();
+    _gone = gone.future;
     port.listen((msg) {
       if (msg is SendPort) {
         control = msg;
@@ -82,9 +90,17 @@ class SherpaWhisperStt implements SpeechToText {
       } else if (msg == null) {
         // The isolate is gone.
         port.close();
+        gone.complete();
         if (!done.isCompleted) done.completeError(StateError('Transcription stopped unexpectedly'));
       }
     });
+    await Future.any<void>([before, done.future.then((_) {}, onError: (_) {})]);
+    // Cancelled while it waited.
+    if (done.isCompleted) {
+      port.close();
+      unawaited(before.then((_) => gone.complete()));
+      return done.future;
+    }
     try {
       await Isolate.spawn(
         _run,
@@ -95,6 +111,7 @@ class SherpaWhisperStt implements SpeechToText {
       );
     } catch (_) {
       port.close();
+      gone.complete();
       rethrow;
     }
     try {

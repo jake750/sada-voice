@@ -10,6 +10,7 @@ import '../../app/providers.dart';
 import '../../core/format.dart';
 import '../../core/theme/motion.dart';
 import '../../core/theme/tokens.dart';
+import '../../core/widgets/layout.dart';
 import '../../core/widgets/motion_widgets.dart';
 import '../../core/widgets/waveforms.dart';
 import '../../domain/note.dart';
@@ -42,6 +43,15 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
   final _find = TextEditingController();
   final _matches = TranscriptFind();
 
+  /// The match the screen went to, or -1: "Find" only coloured the words, and
+  /// in a long note they had to be looked for by hand.
+  int _at = -1;
+  int _jump = 0;
+  Set<TranscriptWord> _atOf = const {};
+
+  /// Opened from a search: go to the first match as soon as there is one.
+  bool _goToFirst = false;
+
   /// The note as last seen. Once deleted, the screen keeps showing it while
   /// it closes instead of going blank.
   Note? _last;
@@ -53,6 +63,7 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
       _tab = 1;
       _finding = true;
       _find.text = widget.query!;
+      _goToFirst = true;
     }
   }
 
@@ -87,6 +98,12 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
     final canRetranscribe = speechReady && !note.status.isBusy && note.status != NoteStatus.recording;
     final noteDir = note.isRtl ? TextDirection.rtl : TextDirection.ltr;
     final matches = _matches(note.segments, _finding ? _find.text : '');
+    if (!identical(matches, _atOf)) {
+      _atOf = matches;
+      _at = _goToFirst && matches.isNotEmpty ? 0 : -1;
+      if (matches.isNotEmpty) _goToFirst = false;
+    }
+    final margin = Space.page + sideMargin(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -128,7 +145,7 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
             child: CustomScrollView(
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.lg),
+                  padding: EdgeInsets.fromLTRB(margin, 0, margin, Space.lg),
                   sliver: SliverList.list(
                     children: [
                       Semantics(
@@ -167,7 +184,7 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
                   ),
                 ),
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(Space.page, 0, Space.page, Space.xxl),
+                  padding: EdgeInsets.fromLTRB(margin, 0, margin, Space.xxl),
                   sliver: SliverToBoxAdapter(
                     child: AnimatedSwitcher(
                       duration: Motion.of(context, Motion.softDuration),
@@ -185,6 +202,7 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
               ],
             ),
           ),
+          if (_tab == 1 && matches.isNotEmpty) _MatchBar(count: matches.length, at: _at, onMove: (by) => _goToMatch(matches.length, by)),
           // Playback runs left to right in every language (media controls aren't mirrored).
           if (_audio != null)
             Directionality(
@@ -195,6 +213,11 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
       ),
     );
   }
+
+  void _goToMatch(int count, int by) => setState(() {
+        _at = _at < 0 && by < 0 ? count - 1 : (_at + by) % count;
+        _jump++;
+      });
 
   Widget _statusBlock(Note note) {
     final l = AppLocalizations.of(context);
@@ -307,7 +330,7 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
           ],
         ),
         const SizedBox(height: Space.xl),
-        Text(l.tasks, style: context.text.titleMedium),
+        Semantics(header: true, child: Text(l.tasks, style: context.text.titleMedium)),
         const SizedBox(height: Space.sm),
         if (note.tasks.isEmpty)
           Padding(
@@ -366,6 +389,10 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
                         controller: _find,
                         autofocus: widget.query == null,
                         onChanged: (_) => setState(() {}),
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (_) {
+                          if (matches.isNotEmpty) _goToMatch(matches.length, 1);
+                        },
                         decoration: InputDecoration(
                           isDense: true,
                           hintText: l.findInTranscript,
@@ -394,6 +421,8 @@ class _NoteDetailScreenState extends ConsumerState<NoteDetailScreen> {
           position: _audio!.position,
           playing: _audio!.playing,
           matches: matches,
+          current: _at < 0 ? null : matches.elementAt(_at),
+          jump: _jump,
           onSeek: (ms) => _audio!.seekMs(ms, play: true),
           onEditSegment: (i) => _editSegment(note, i),
         ),
@@ -769,6 +798,43 @@ class _InfoCard extends StatelessWidget {
   }
 }
 
+/// Steps through the words "Find in transcript" found. Next to the player
+/// instead of the find box, which scrolls away with the first step.
+class _MatchBar extends StatelessWidget {
+  const _MatchBar({required this.count, required this.at, required this.onMove});
+  final int count;
+  final int at;
+  final void Function(int by) onMove;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final p = context.palette;
+    return Container(
+      decoration: BoxDecoration(color: p.surface, border: Border(top: BorderSide(color: p.hairline))),
+      padding: const EdgeInsetsDirectional.only(start: Space.page, end: Space.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                at < 0 ? l.matchesCount(count) : '${at + 1} / $count',
+                // "2 / 5" keeps its order in Arabic.
+                textDirection: at < 0 ? null : TextDirection.ltr,
+                textAlign: Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left,
+                style: context.text.labelMedium,
+              ),
+            ),
+          ),
+          IconButton(tooltip: l.previousMatch, icon: const Icon(Icons.keyboard_arrow_up_rounded), onPressed: () => onMove(-1)),
+          IconButton(tooltip: l.nextMatch, icon: const Icon(Icons.keyboard_arrow_down_rounded), onPressed: () => onMove(1)),
+        ],
+      ),
+    );
+  }
+}
+
 /// Sticky player: seekable waveform, play/pause, ±10 s, speed.
 class _PlayerBar extends StatelessWidget {
   const _PlayerBar({required this.audio, required this.note, required this.matches});
@@ -817,15 +883,18 @@ class _PlayerBar extends StatelessWidget {
             builder: (context, dur, _) => LayoutBuilder(
               builder: (context, c) {
                 final rtl = Directionality.of(context) == TextDirection.rtl;
-                void seekTo(double dx) {
+                int at(double dx) {
                   final f = ((rtl ? c.maxWidth - dx : dx) / c.maxWidth).clamp(0.0, 1.0);
-                  audio.seekMs((f * (dur == 0 ? note.durationMs : dur)).round());
+                  return (f * (dur == 0 ? note.durationMs : dur)).round();
                 }
 
                 return GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTapDown: (d) => seekTo(d.localPosition.dx),
-                  onHorizontalDragUpdate: (d) => seekTo(d.localPosition.dx),
+                  onTapUp: (d) => audio.seekMs(at(d.localPosition.dx)),
+                  onHorizontalDragStart: (d) => audio.scrubTo(at(d.localPosition.dx)),
+                  onHorizontalDragUpdate: (d) => audio.scrubTo(at(d.localPosition.dx)),
+                  onHorizontalDragEnd: (_) => audio.endScrub(),
+                  onHorizontalDragCancel: audio.endScrub,
                   child: ValueListenableBuilder<int>(
                     valueListenable: audio.position,
                     builder: (context, pos, _) => Semantics(

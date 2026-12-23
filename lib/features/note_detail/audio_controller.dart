@@ -14,7 +14,9 @@ class NoteAudio {
   /// Starts at [initialSpeed]; [onSpeed] hears when the user picks another.
   NoteAudio(this.path, {double initialSpeed = 1, this.onSpeed}) : speed = ValueNotifier(initialSpeed) {
     _subs.addAll([
-      _player.positionStream.listen((p) => position.value = p.inMilliseconds),
+      _player.positionStream.listen((p) {
+        if (!_scrubbing) position.value = p.inMilliseconds;
+      }),
       _player.durationStream.listen((d) {
         if (d != null) duration.value = d.inMilliseconds;
       }),
@@ -35,6 +37,7 @@ class NoteAudio {
   Future<void>? _loading;
   bool _loaded = false;
   bool _disposed = false;
+  bool _scrubbing = false;
 
   final position = ValueNotifier<int>(0);
   final duration = ValueNotifier<int>(0);
@@ -72,11 +75,33 @@ class NoteAudio {
 
   Future<void> seekMs(int ms, {bool play = false}) async {
     if (!await _ready()) return;
-    final end = duration.value;
-    final to = ms < 0 ? 0 : (end > 0 && ms > end ? end : ms);
+    final to = _within(ms);
     position.value = to;
     await _player.seek(Duration(milliseconds: to));
     if (play && !_disposed && !_player.playing) unawaited(_player.play());
+  }
+
+  int _within(int ms) {
+    final end = duration.value;
+    return ms < 0 ? 0 : (end > 0 && ms > end ? end : ms);
+  }
+
+  /// The finger is moving along the waveform: only the picture follows it.
+  /// Every step used to be a seek of the player, which stuttered behind and
+  /// pulled the position back.
+  void scrubTo(int ms) {
+    _scrubbing = true;
+    position.value = _within(ms);
+  }
+
+  /// The finger let go: the player goes there, once.
+  Future<void> endScrub() async {
+    if (!_scrubbing) return;
+    try {
+      await seekMs(position.value);
+    } finally {
+      _scrubbing = false;
+    }
   }
 
   Future<void> skip(int deltaMs) => seekMs(position.value + deltaMs);

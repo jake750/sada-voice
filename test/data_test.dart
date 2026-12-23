@@ -255,6 +255,12 @@ void main() {
       expect(md, contains('#work #budget'));
     });
 
+    test('a tag of two words stays one tag in markdown', () {
+      final n = sample().copyWith(tags: ['home office']);
+      final md = NoteExport.markdown(n, untitled: 'U', tasksLabel: 'Tasks', transcriptLabel: 'Transcript', summaryLabel: 'Summary');
+      expect(md, contains('#home-office'));
+    });
+
     test('shared audio is a copy named after the title, earlier copies removed', () async {
       final src = File(p.join(tmp.path, '1e50f2f4-5aef.wav'))..writeAsBytesSync([1, 2, 3]);
       final dir = Directory(p.join(tmp.path, 'shared_audio'));
@@ -265,6 +271,8 @@ void main() {
       expect(old.existsSync(), isFalse);
       expect(src.existsSync(), isTrue);
       expect(NoteExport.safeFileName('  '), 'sada-note');
+      // Cut between characters, never inside an emoji.
+      expect(NoteExport.safeFileName('${'a' * 59}🎉🎉'), '${'a' * 59}🎉');
       expect(NoteExport.safeFileName('تسليم الموقع الجديد'), 'تسليم الموقع الجديد');
     });
   });

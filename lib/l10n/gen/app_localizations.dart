@@ -1084,6 +1084,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Note deleted'**
   String get noteDeleted;
+
+  /// No description provided for @allDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'All notes deleted'**
+  String get allDeleted;
+
+  /// No description provided for @searchNotDownloaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs the search model, which isn’t downloaded yet.'**
+  String get searchNotDownloaded;
+
+  /// No description provided for @nextMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Next match'**
+  String get nextMatch;
+
+  /// No description provided for @previousMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous match'**
+  String get previousMatch;
 }
 
 class _AppLocalizationsDelegate

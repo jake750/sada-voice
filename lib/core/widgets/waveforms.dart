@@ -142,7 +142,7 @@ class PeaksBar extends StatelessWidget {
         child: CustomPaint(
           size: Size(double.infinity, height),
           painter: _BarsPainter(
-            levels: peaks.isEmpty ? List.filled(48, .12) : peaks,
+            levels: peaks.isEmpty ? _noPeaks : peaks,
             bars: peaks.isEmpty ? 48 : peaks.length,
             color: color,
             trackColor: trackColor,
@@ -153,6 +153,8 @@ class PeaksBar extends StatelessWidget {
         ),
       );
 }
+
+final _noPeaks = List.filled(48, .12);
 
 class _BarsPainter extends CustomPainter {
   _BarsPainter({
@@ -179,7 +181,8 @@ class _BarsPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0) return;
     final slot = size.width / bars;
-    final w = math.max(2.0, slot * .55);
+    // A note of a second has a handful of bars: they came out as fat blobs.
+    final w = (slot * .55).clamp(2.0, 6.0);
     final mid = size.height / 2;
     final paint = Paint()..strokeCap = StrokeCap.round;
     final start = bars - levels.length; // right-align live levels

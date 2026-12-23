@@ -1,12 +1,15 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sada/app/font_licence.dart';
 import 'package:sada/app/providers.dart';
 import 'package:sada/core/format.dart';
 import 'package:sada/core/theme/app_theme.dart';
+import 'package:sada/core/widgets/waveforms.dart';
 import 'package:sada/domain/note.dart';
 import 'package:sada/features/ai/transcript_timing.dart';
 import 'package:sada/features/home/home_screen.dart';
@@ -55,7 +58,7 @@ Future<void> _pump(
         modelManagerProvider.overrideWith(() => FakeModels(models)),
         noteAudioFactoryProvider.overrideWithValue(
           (path, {double initialSpeed = 1, void Function(double)? onSpeed}) =>
-              FakeNoteAudio(path, initialSpeed: initialSpeed, onSpeed: onSpeed, failed: audioFailed),
+              _player = FakeNoteAudio(path, initialSpeed: initialSpeed, onSpeed: onSpeed, failed: audioFailed),
         ),
       ],
       child: MaterialApp(
@@ -131,6 +134,30 @@ List<String> _strayFonts(WidgetTester tester) {
   }
   return stray;
 }
+
+/// Forty lines, with the word to find in two of them.
+Note _long() => Note(
+      id: 'long',
+      createdAt: DateTime.now(),
+      audioPath: '/x.wav',
+      title: 'Long walk',
+      durationMs: 160000,
+      language: 'en',
+      transcript: 'Long walk',
+      segments: [
+        for (var i = 0; i < 40; i++)
+          TranscriptSegment(
+            startMs: i * 4000,
+            endMs: (i + 1) * 4000,
+            text: '${i == 20 || i == 35 ? 'lighthouse' : 'stone'} number $i',
+            words: spreadWords('${i == 20 || i == 35 ? 'lighthouse' : 'stone'} number $i', i * 4000, (i + 1) * 4000),
+          ),
+      ],
+      status: NoteStatus.ready,
+    );
+
+/// The player of the note screen opened last.
+FakeNoteAudio? _player;
 
 const _whisper = {'whisper-base': ModelState(ModelPhase.installed, received: 1, total: 1)};
 
@@ -273,6 +300,51 @@ void main() {
       expect(find.text('1 match'), findsOneWidget);
     });
 
+    testWidgets('steps through the matches and brings each into view', (tester) async {
+      await _pump(tester, const NoteDetailScreen(noteId: 'long', query: 'lighthouse'), notes: [_long()], models: _whisper);
+      final height = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      bool seen(String line) {
+        final y = tester.getCenter(find.textContaining(line, findRichText: true)).dy;
+        return y > 0 && y < height;
+      }
+
+      // Opened from a search, the first match is already on screen.
+      expect(find.text('1 / 2'), findsOneWidget);
+      expect(seen('lighthouse number 20'), isTrue);
+      await tester.tap(find.byTooltip('Next match'));
+      await _frames(tester);
+      expect(find.text('2 / 2'), findsOneWidget);
+      expect(seen('lighthouse number 35'), isTrue);
+      expect(seen('lighthouse number 20'), isFalse);
+      // From the last one to the first.
+      await tester.tap(find.byTooltip('Next match'));
+      await _frames(tester);
+      expect(find.text('1 / 2'), findsOneWidget);
+      expect(seen('lighthouse number 20'), isTrue);
+    });
+
+    testWidgets('dragging along the waveform seeks once, at the end', (tester) async {
+      await _pump(tester, const NoteDetailScreen(noteId: 'full'), notes: [_full()], models: _whisper);
+      final bar = find.byType(PeaksBar);
+      final g = await tester.startGesture(tester.getTopLeft(bar) + const Offset(20, 10));
+      for (var i = 0; i < 10; i++) {
+        await g.moveBy(const Offset(30, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(_player!.seeks, isEmpty);
+      expect(_player!.position.value, greaterThan(1000));
+      await g.up();
+      await tester.pump();
+      expect(_player!.seeks, [_player!.position.value]);
+    });
+
+    testWidgets('a message leaves the player free', (tester) async {
+      await _pump(tester, const NoteDetailScreen(noteId: 'full'), notes: [_full()], models: _whisper);
+      ScaffoldMessenger.of(tester.element(find.byType(CustomScrollView))).showSnackBar(const SnackBar(content: Text('Saved')));
+      await _frames(tester);
+      expect(tester.getBottomLeft(find.text('Saved')).dy, lessThan(tester.getTopLeft(find.byIcon(Icons.play_arrow_rounded)).dy));
+    });
+
     testWidgets('"Add model" is offered only when there is none', (tester) async {
       await _pump(tester, const NoteDetailScreen(noteId: 'full'), notes: [_full(engine: 'heuristic')], models: _whisper);
       expect(find.text('Add model'), findsOneWidget);
@@ -283,6 +355,29 @@ void main() {
       expect(find.text('Couldn’t open the audio of this note.'), findsOneWidget);
       expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
     });
+  });
+
+  testWidgets('on a tablet the text keeps a readable width', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pump(tester, const HomeScreen(), notes: [_full()], models: _whisper);
+    expect(tester.getSize(find.byType(NoteCard)).width, 680);
+    expect(tester.takeException(), isNull);
+    // The empty side scrolls the page too.
+    expect(tester.getSize(find.byType(CustomScrollView)).width, 1280);
+  });
+
+  testWidgets('the licence of the fonts is on the licences page', (tester) async {
+    registerFontLicence();
+    final fonts = await tester.runAsync(() => LicenseRegistry.licenses.where((e) => e.packages.contains('IBM Plex Mono')).first);
+    expect(fonts!.paragraphs.map((p) => p.text).join(' '), contains('SIL OPEN FONT LICENSE'));
+  });
+
+  testWidgets('settings says when search by meaning has no model yet', (tester) async {
+    await _pump(tester, const SettingsScreen(), models: _whisper);
+    await tester.scrollUntilVisible(find.textContaining('Finds notes by what'), 200);
+    expect(find.textContaining('Needs the search model'), findsOneWidget);
   });
 
   testWidgets('removing a model asks first', (tester) async {

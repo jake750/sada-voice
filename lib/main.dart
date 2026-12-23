@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/app.dart';
+import 'app/font_licence.dart';
 import 'app/providers.dart';
 import 'app/start_failed.dart';
 import 'data/note_repository.dart';
@@ -21,6 +22,7 @@ Future<void> main() async {
   // A database error carries the text it was saving, and the system log is
   // no place for someone's notes.
   if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
+  registerFontLicence();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   await _open();
 }
@@ -49,6 +51,9 @@ Future<void> _open() async {
   RecordingService.init(channelName: l.notifChannel, channelDescription: l.notifChannelBody);
   // Pick up anything the OS interrupted last time (app killed mid-transcription).
   unawaited(container.read(pipelineProvider.notifier).recover());
+  // A few file checks. Without them "Set up transcription" showed for a moment
+  // at every start, and the notes jumped up when it went.
+  await container.read(modelManagerProvider.notifier).ready;
 
   runApp(UncontrolledProviderScope(container: container, child: const SadaApp()));
 

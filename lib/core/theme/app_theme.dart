@@ -125,6 +125,9 @@ abstract final class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
+        // Above the record button and the player: a message used to cover
+        // them for as long as it showed.
+        insetPadding: const EdgeInsets.fromLTRB(Space.page, Space.sm, Space.page, 136),
         backgroundColor: p.textPrimary,
         contentTextStyle: text.bodyMedium?.copyWith(color: p.canvas),
         actionTextColor: p.accent,

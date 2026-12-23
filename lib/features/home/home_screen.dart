@@ -9,6 +9,7 @@ import '../../app/providers.dart';
 import '../../core/format.dart';
 import '../../core/theme/motion.dart';
 import '../../core/theme/tokens.dart';
+import '../../core/widgets/layout.dart';
 import '../../core/widgets/motion_widgets.dart';
 import '../../core/widgets/waveforms.dart';
 import '../../domain/note.dart';
@@ -137,6 +138,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (filter.startsWith('tag:') && !tags.contains(filter.substring(4))) tags.insert(0, filter.substring(4));
     final speechReady = ref.watch(enginesProvider.select((e) => e.speech != null));
 
+    final margin = sideMargin(context);
     final screen = Scaffold(
       body: Stack(
         children: [
@@ -161,7 +163,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   const SizedBox(width: Space.xs),
                 ],
                 flexibleSpace: FlexibleSpaceBar(
-                  titlePadding: const EdgeInsetsDirectional.only(start: Space.page, bottom: Space.md),
+                  titlePadding: EdgeInsetsDirectional.only(start: Space.page + margin, bottom: Space.md),
                   expandedTitleScale: 1.45,
                   title: Text(l.homeTitle, style: context.text.titleLarge),
                 ),
@@ -252,7 +254,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               else
                 ..._grouped(context, hits, searching),
               const SliverToBoxAdapter(child: SizedBox(height: 140)),
-            ],
+            ].map((s) => margin == 0 || s is SliverAppBar ? s : SliverPadding(padding: EdgeInsets.symmetric(horizontal: margin), sliver: s)).toList(),
           ),
           const Positioned(left: 0, right: 0, bottom: 0, child: _RecordDock()),
         ],
@@ -316,7 +318,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ..add(SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(Space.page, Space.xl, Space.page, Space.sm),
-            child: Text(label, style: context.text.labelMedium),
+            child: Semantics(header: true, child: Text(label, style: context.text.labelMedium)),
           ),
         ))
         ..add(SliverPadding(

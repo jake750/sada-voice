@@ -585,4 +585,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noteDeleted => 'Note deleted';
+
+  @override
+  String get allDeleted => 'All notes deleted';
+
+  @override
+  String get searchNotDownloaded =>
+      'Needs the search model, which isn’t downloaded yet.';
+
+  @override
+  String get nextMatch => 'Next match';
+
+  @override
+  String get previousMatch => 'Previous match';
 }
