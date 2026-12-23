@@ -298,6 +298,8 @@ void main() {
     testWidgets('opened from a search it finds the words in the transcript', (tester) async {
       await _pump(tester, const NoteDetailScreen(noteId: 'full', query: 'budget'), notes: [_full()], models: _whisper);
       expect(find.text('1 match'), findsOneWidget);
+      // The word is in view already, so the page hasn't moved.
+      expect(tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels, 0);
     });
 
     testWidgets('steps through the matches and brings each into view', (tester) async {

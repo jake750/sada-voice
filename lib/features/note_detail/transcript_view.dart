@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph, ScrollDirection;
+import 'package:flutter/rendering.dart' show RenderAbstractViewport, RenderParagraph, ScrollDirection;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
@@ -76,8 +76,17 @@ class _TranscriptViewState extends State<TranscriptView> {
       final seg = widget.note.segments.indexWhere((s) => s.words.any((w) => identical(w, word)));
       // The recording, if it plays, waits before it takes the page back.
       _userScrolledAt = DateTime.now();
-      if (seg >= 0) _scrollTo(seg);
+      if (seg >= 0 && !_onScreen(seg)) _scrollTo(seg);
     });
+  }
+
+  /// A line already in view stays where it is: the page doesn't move for it.
+  bool _onScreen(int seg) {
+    final line = _keys[seg].currentContext?.findRenderObject();
+    final page = RenderAbstractViewport.maybeOf(line);
+    final scroll = _scroll;
+    if (line == null || page == null || scroll == null) return false;
+    return page.getOffsetToReveal(line, 1).offset <= scroll.pixels && scroll.pixels <= page.getOffsetToReveal(line, 0).offset;
   }
 
   void _scrollTo(int seg) {
